@@ -14,23 +14,28 @@
   <title>Kraftlog — Krafttraining-Tracker</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=43">
+  <link rel="stylesheet" href="style.css?v=44">
 </head>
 <body>
   <div id="app">
     <main id="view"></main>
 
-    <!-- Pausen-Leiste (sticky über der Tab-Bar).
+    <!-- Pausen-Leiste (fest über der Tab-Bar).
          Zwei Zustände am selben Ort: läuft eine Pause, steht hier der Countdown;
-         läuft keine, steht hier der Knopf, der das Pausenrad öffnet. -->
-    <div id="timer-bar" class="hidden">
+         läuft keine, steht hier der Knopf, der das Pausenrad öffnet.
+         Die äußere Hülle ist nur der feste Anker (kein transform, kein Blur) —
+         Bewegung und Optik trägt .timer-panel. iOS löst sonst nach einem
+         Kaltstart fixe Elemente mit laufendem transform vom Viewport und lässt
+         sie mitscrollen. -->
+    <div id="timer-bar" class="hidden"><div class="timer-panel">
       <div id="timer-progress-track"><div id="timer-progress"></div></div>
       <div class="timer-row">
         <!-- Der Countdown ist selbst die Schaltflaeche: Tippen aendert das
              Pausenziel. Bisher liess sich die Pause nur verlaengern (+30 s),
              ein eigener Wert war nur ueber den Umweg Uebungen-Tab erreichbar. -->
         <button id="timer-text" data-action="rest-ziel" aria-label="Pausenziel aendern"></button>
-        <button class="btn btn-small" data-action="rest-plus">+30 s</button>
+        <button class="btn btn-small" data-action="rest-minus" aria-label="Pause 10 Sekunden kürzer">−10 s</button>
+        <button class="btn btn-small" data-action="rest-plus" aria-label="Pause 30 Sekunden länger">+30 s</button>
         <button class="btn btn-small" data-action="rest-skip">Skip</button>
         <button class="btn btn-small btn-primary" data-action="rest-done">Los!</button>
       </div>
@@ -41,7 +46,7 @@
           <span class="timer-idle-dauer" id="timer-idle-dauer"></span>
         </button>
       </div>
-    </div>
+    </div></div>
 
     <nav id="tabbar">
       <button class="tab" data-action="tab" data-tab="profil">
@@ -74,11 +79,11 @@
   <button id="wo-ruecksprung" class="hidden" data-action="wo-zurueck"></button>
   <div id="quer-hinweis">Kraftlog ist fürs Hochformat gemacht —<br>bitte dreh dein Handy zurück.</div>
 
-  <script src="exercises.js?v=43"></script>
-  <script src="icons.js?v=43"></script>
-  <script src="coach.js?v=43"></script>
-  <script src="charts.js?v=43"></script>
-  <script src="timer.js?v=43"></script>
-  <script src="app.js?v=43"></script>
+  <script src="exercises.js?v=44"></script>
+  <script src="icons.js?v=44"></script>
+  <script src="coach.js?v=44"></script>
+  <script src="charts.js?v=44"></script>
+  <script src="timer.js?v=44"></script>
+  <script src="app.js?v=44"></script>
 </body>
 </html>

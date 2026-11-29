@@ -211,6 +211,26 @@ Zeile erledigt ist, trägt der grüne Hintergrund.
 
 Abgedeckt durch `test-pr-edit.js` (10 Fälle inkl. PR-Ketten und Aufwärmsätzen).
 
+### Training-Ansicht nach App-Wechsel (ab v44)
+
+- **Kein „Training fortsetzen?" mehr.** iOS wirft die PWA beim App-Wechsel gern aus
+  dem Speicher; beim Neustart läuft ein offenes Training jetzt einfach weiter.
+  Nur ein offensichtlich vergessenes Training (Start > 12 h her,
+  `RESUME_FRAGEN_AB_MS`) fragt noch nach.
+- **Scrollposition** im Training wird beim Verlassen (`visibilitychange` hidden,
+  `beforeunload`) unter `localStorage['kraftlog-wo-scroll']` gemerkt und nach einem
+  Kaltstart wiederhergestellt (nur wenn es dasselbe Training ist).
+- **Pausen-Leiste bleibt fix.** `#timer-bar` ist nur noch der feste Anker ohne
+  transform/Blur/Transition; Optik und Ein-/Ausfahren trägt das innere
+  `.timer-panel`. Ein fixes Element mit laufendem transform + backdrop-filter hat
+  iOS nach dem Kaltstart vom Viewport gelöst (scrollte mit dem Inhalt). Zusätzlich
+  verankert `leistenVerankern()` Timer-Leiste, Tab-Bar und Rücksprung-Knopf nach
+  Start, Rückkehr in den Vordergrund und beim ersten Scrollen neu (einmal kurz
+  `display:none` im selben Frame → WebKit baut die Ebene neu).
+- **−10 s** neben +30 s/Skip: kürzt die laufende Pause (Ziel min. 10 s). Fällt das
+  Ziel unter die gelaufene Zeit, ist die Pause vorbei — Gong beim nächsten Tick,
+  geplante Push-Meldung wird storniert.
+
 ### Pausenziel je Satz (ab v39)
 
 Pausen hingen bisher an der Übung. Jetzt kann jeder Satz — auch jeder

@@ -4733,6 +4733,20 @@ const ACTIONS = {
   },
   'rest-done': () => endRest(true),
   'rest-skip': () => endRest(false),
+  /* −10 s: Pause verkürzen statt komplett skippen. Mindestens 10 s Ziel bleibt.
+     Rutscht das Ziel unter die schon gelaufene Zeit, ist die Pause vorbei — der
+     nächste Tick gibt das Signal, und die geplante Push-Meldung entfällt. */
+  'rest-minus': () => {
+    const aw = S.activeWorkout;
+    if (!aw || !aw.rest) return;
+    const el = (Date.now() - aw.rest.startedAt) / 1000;
+    if (el >= aw.rest.targetSec) return;   // schon vorbei — nichts mehr zu kürzen
+    aw.rest.targetSec = Math.max(10, aw.rest.targetSec - 10);
+    const rest = aw.rest.targetSec - el;
+    if (rest > 0) pushPlanen(rest); else pushStorno();
+    save();
+    renderTimerBar();
+  },
   'rest-plus': () => {
     const aw = S.activeWorkout;
     if (!aw || !aw.rest) return;
@@ -5446,9 +5460,50 @@ function tick() {
     rs.textContent = '‹ Zurück zum Training · ' + fmtDauer((Date.now() - S.activeWorkout.startedAt) / 1000);
   }
 }
+/* Scrollposition im Training über einen Kaltstart retten: iOS wirft die PWA
+   beim App-Wechsel gern aus dem Speicher, dann stünde man wieder ganz oben. */
+const SCROLL_KEY = 'kraftlog-wo-scroll';
+function scrollMerken() {
+  const aw = S.activeWorkout;
+  try {
+    if (aw && tab === 'start' && zeigeWorkout) localStorage.setItem(SCROLL_KEY, JSON.stringify({ wo: aw.startedAt, y: Math.round(window.scrollY) }));
+    else localStorage.removeItem(SCROLL_KEY);
+  } catch (e) { }
+}
+function scrollWiederherstellen() {
+  let m = null;
+  try { m = JSON.parse(localStorage.getItem(SCROLL_KEY) || 'null'); } catch (e) { }
+  const aw = S.activeWorkout;
+  if (!m || !aw || m.wo !== aw.startedAt || !(m.y > 0) || tab !== 'start' || !zeigeWorkout) return;
+  requestAnimationFrame(() => window.scrollTo(0, m.y));
+}
+/* Feste Leisten neu verankern: Nach Kaltstart oder Rückkehr aus dem Hintergrund
+   hängt iOS fixe Elemente manchmal am Dokument statt am Viewport fest. Einmal
+   kurz aus dem Layout nehmen zwingt WebKit, die Ebene neu aufzubauen —
+   im selben Frame, also ohne sichtbares Flackern. */
+function leistenVerankern() {
+  ['timer-bar', 'tabbar', 'wo-ruecksprung'].forEach(id => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.style.setProperty('display', 'none', 'important');
+    void el.offsetHeight;
+    el.style.removeProperty('display');
+  });
+}
+function leistenVerankernBald() {
+  requestAnimationFrame(() => requestAnimationFrame(leistenVerankern));
+  window.addEventListener('scroll', leistenVerankern, { once: true, passive: true });
+}
+
+/* Offenes Training nach dem Öffnen: einfach weiter, ohne Nachfrage — meist war
+   man nur kurz in einer anderen App und iOS hat die PWA aus dem Speicher
+   geworfen. Nur ein offensichtlich vergessenes Training (Start > 12 h her)
+   fragt noch nach, damit keine 20-Stunden-Einheit im Verlauf landet. */
+const RESUME_FRAGEN_AB_MS = 12 * 3600 * 1000;
 function maybeResumePrompt() {
   const aw = S.activeWorkout;
   if (!aw) return;
+  if (Date.now() - aw.startedAt < RESUME_FRAGEN_AB_MS) { scrollWiederherstellen(); return; }
   openSheet('<div class="sheet-title">Training fortsetzen?</div>' +
     '<div class="sheet-sub">„' + esc(aw.name) + '" vom ' + fmtDatumLang(aw.startedAt) + ', ' + fmtUhrzeit(aw.startedAt) + ' Uhr ist noch offen.</div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fortsetzen</button>' +
@@ -5511,16 +5566,19 @@ render();
 rehaMorgenPushPlanen();   // Auftrag beim Öffnen erneuern bzw. stornieren
 stravaOAuthRueckkehr();
 maybeResumePrompt();
+leistenVerankernBald();
 setInterval(tick, 500);
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden) { clearTimeout(saveTimer); save(); } // Debounce flushen — iOS feuert beforeunload nicht zuverlässig
+  if (document.hidden) { clearTimeout(saveTimer); save(); scrollMerken(); } // Debounce flushen — iOS feuert beforeunload nicht zuverlässig
   else {
     renderTimerBar();
+    leistenVerankernBald();
     if (S.activeWorkout && S.activeWorkout.rest) wakeLockAn(); // Wake Lock wird beim Verlassen freigegeben → erneuern
     if (swReg) { try { swReg.update(); } catch (e) { } }       // beim Öffnen nach Updates suchen
     swNeuladenWennBereit();                                    // vorgemerktes Update (nach Training) einspielen
   }
 });
 if (S.activeWorkout && S.activeWorkout.rest) wakeLockAn(); // laufende Pause nach App-Start weiter wachhalten
-window.addEventListener('beforeunload', () => save());
+window.addEventListener('beforeunload', () => { save(); scrollMerken(); });
+window.addEventListener('pageshow', e => { if (e.persisted) leistenVerankernBald(); });
 })();
