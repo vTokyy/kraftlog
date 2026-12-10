@@ -317,6 +317,39 @@ Unterarme `#6366f1`. Sie erscheinen ausschließlich als Übungskachel: die Farbe
 als Kontur des Piktogramms, dieselbe Farbe auf 16 % Deckung als Kachelhintergrund.
 Der 16-%-Trick ist der Grund, warum sie in beiden Modi tragen.
 
+### Neele-Design (ab v46)
+Ein drittes Farbkleid, das nur im Neele-Modus gilt: hell, Pink und Weiß. `applyTheme()`
+setzt dafür `data-theme="hell"` (schließt alle Dunkel-Regeln aus) und zusätzlich
+`data-neele`; der Block `:root[data-neele]` in `style.css` überschreibt die Werte.
+Die Markenrolle heißt weiter `--blue*`, trägt hier aber Pink — die Ein-Stimmen-Regel
+gilt unverändert, nur die Stimme ist eine andere.
+
+| Rolle | Wert | Kontrast |
+|---|---|---|
+| `--bg` Fond | `#fdf2f7` | |
+| `--card` Karte | `#ffffff` | |
+| `--card-2` Karte in der Karte, Felder | `#fae3ed` | |
+| `--text` | `#2b1a23` | 14,9:1 auf Fond |
+| `--text-2` | `#6e5663` | 6,1 / 6,6 / 5,4:1 auf Fond / Karte / Karte-2 |
+| `--blue` Füllung (Balken, Linien, Schalter) | `#e83e8c` | 3,5 / 3,8 / 3,1:1 als Grafik |
+| `--blue-ink` Pink als Text | `#b4145f` | 6,0 / 6,6 / 5,4:1, auf der weichen Pinkfläche >= 4,7:1 |
+| `--blue-solid` Fläche unter weißem Text | `#c8186a` | Weiß darauf 5,5:1 |
+| `--green-ink`, `--red-ink` | `#186a2b`, `#b3180f` | je eine Stufe dunkler als im hellen Design, weil Karte-2 hier dunkler ist |
+
+Drei Dinge sind eigene Regeln statt reiner Variablen:
+- **Statusleisten-Streifen.** In der installierten iPhone-App schreibt iOS Uhrzeit und
+  Akku immer weiß (`black-translucent`). Auf hellem Fond wären sie unsichtbar, deshalb
+  liegt hinter der Statusleiste ein fester Streifen in `--blue-solid` (`#app::before`,
+  Höhe `--safe-top`).
+- **Deckkraft.** Wo das Grunddesign Text über `opacity` zurücknimmt (Planzeile im Chip,
+  Stepper in erledigten Zeilen, Dauer im Pausenknopf, Platzhalter), fiel er auf den
+  Pinkflächen unter 4,5:1. Im Neele-Design ist die Deckkraft dort angehoben.
+- **Schalter** sind pink statt iOS-grün. Der Erledigt-Haken und „Fertig" bleiben grün:
+  Dort ist Grün die Bedeutung, nicht die Dekoration.
+
+Dunkel gibt es das Neele-Design nicht. Die Auswahl „Design" in Daten ruht, solange der
+Modus an ist, und gilt danach wieder.
+
 ### Named Rules
 **Die Ein-Stimmen-Regel.** Blau ist die einzige Farbe, die „tipp mich" sagt. Grün,
 Orange, Rot und Gold sind Zustandsmeldungen und nie anklickbar — mit der einzigen

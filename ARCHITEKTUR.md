@@ -1,6 +1,6 @@
 # Kraftlog — Aufbau und Architektur
 
-Stand: Dezember 2026 (App-Version v45; die Abschnitte tragen jeweils „ab vNN"). Kraftlog ist ein Krafttraining- und Lauf-Tracker mit
+Stand: Dezember 2026 (App-Version v46; die Abschnitte tragen jeweils „ab vNN"). Kraftlog ist ein Krafttraining- und Lauf-Tracker mit
 Fokus auf progressivem Overload: Gewicht, Wiederholungen, Sätze, echte Satzpausen, RPE,
 PRs, evidenzbasierte Steigerungsvorschläge, Wochenplan mit Volumen-Analyse, Strong-Import,
 Strava-Anbindung und Push-Weckruf am Pausenende. Sprache der Oberfläche: Deutsch.
@@ -252,16 +252,53 @@ Geändert wird nur auf Knopfdruck. Die Regeln in `REGELN` stehen in Vorrang-Reih
 - **Scrollposition** im Training wird beim Verlassen (`visibilitychange` hidden,
   `beforeunload`) unter `localStorage['kraftlog-wo-scroll']` gemerkt und nach einem
   Kaltstart wiederhergestellt (nur wenn es dasselbe Training ist).
-- **Pausen-Leiste bleibt fix.** `#timer-bar` ist nur noch der feste Anker ohne
-  transform/Blur/Transition; Optik und Ein-/Ausfahren trägt das innere
-  `.timer-panel`. Ein fixes Element mit laufendem transform + backdrop-filter hat
-  iOS nach dem Kaltstart vom Viewport gelöst (scrollte mit dem Inhalt). Zusätzlich
-  verankert `leistenVerankern()` Timer-Leiste, Tab-Bar und Rücksprung-Knopf nach
-  Start, Rückkehr in den Vordergrund und beim ersten Scrollen neu (einmal kurz
-  `display:none` im selben Frame → WebKit baut die Ebene neu).
+- **Pausen-Leiste bleibt stehen (v44, ersetzt in v46).** v44 hat `#timer-bar` zum
+  reinen Anker ohne transform/Blur/Transition gemacht (Optik trägt `.timer-panel`)
+  und die fixen Leisten per `leistenVerankern()` neu verankert. Das hat auf dem
+  iPhone nicht gereicht — siehe „App-Hülle" direkt darunter.
 - **−10 s** neben +30 s/Skip: kürzt die laufende Pause (Ziel min. 10 s). Fällt das
   Ziel unter die gelaufene Zeit, ist die Pause vorbei — Gong beim nächsten Tick,
   geplante Push-Meldung wird storniert.
+
+### App-Hülle: das Dokument scrollt nicht mehr (ab v46)
+
+**Fehlerbild:** Nach dem Schließen und Wiederöffnen der installierten App blieb die
+Pausen-Leiste im Training beim Scrollen im Inhalt hängen, statt unten zu stehen.
+Das ist ein bekannter WebKit-Fehler: `position: fixed` löst sich in Home-Screen-Apps
+nach Kaltstart, längerer Zeit im Hintergrund oder nach der Tastatur vom Viewport
+(Apple-Entwicklerforum 744327 und 800125, WebKit-Bug 297779). Eine Korrektur von
+Apple gibt es nicht verlässlich; die Neu-Verankerung aus v44 hat nicht geholfen.
+
+**Lösung:** Es gibt nichts mehr, wovon sich eine Leiste lösen könnte.
+
+- `html`, `body`, `#app` sind genau einen Bildschirm hoch (`height: 100%`,
+  `overflow: hidden`). Das Dokument scrollt nie.
+- **`#view` ist der einzige Scroller** (`overflow-y: auto`). Er ist fensterbreit,
+  die 560-px-Spalte entsteht über den seitlichen Innenabstand.
+- `#tabbar`, `#timer-bar` und `#wo-ruecksprung` sind `position: absolute` in der
+  unbeweglichen Hülle, nicht mehr `fixed`.
+- Der Abstand über dem Inhalt ist ein Block (`#view::before`), kein `padding-top`:
+  Sonst bliebe die klebende Kopfzeile des Trainings (`.wo-header`, `sticky`) um
+  diesen Abstand unter der Oberkante hängen.
+- Im JS heißt „nach oben" jetzt `nachOben()` (`#view.scrollTop = 0`); die gemerkte
+  Scrollposition des Trainings liest und setzt `#view.scrollTop`. **Nie wieder
+  `window.scrollTo`/`window.scrollY` für Inhalt benutzen** — das Fenster steht.
+- `dokumentFest()`: iOS schiebt bei offener Tastatur das ganze Dokument nach oben
+  und holt es nicht immer zurück. Sobald kein Eingabefeld mehr den Fokus hat, setzt
+  die Funktion das Dokument wieder auf null (nach `focusout`, Fenster-`scroll`,
+  Rückkehr in den Vordergrund). `leistenVerankern()` ist entfallen.
+- `#view` bekommt unten zusätzlich `--kb` (Tastaturhöhe aus `viewportSync`), damit
+  sich das unterste Feld über die Tastatur schieben lässt.
+- `#sheet`, `#toast`, `#chart-tip`, `#confetti`, `#quer-hinweis` bleiben `fixed`:
+  Sie liegen über allem und haben kein scrollendes Dokument mehr unter sich.
+
+**Nebenwirkung:** Der iOS-Tipp auf die Statusleiste („nach oben springen") wirkt
+nur auf ein scrollendes Dokument und entfällt damit.
+
+**Geprüft** im Browser (375×812 und 1100×760): Scrollen, klebende Kopfzeile,
+Leisten, Sheets, Räder, Tabwechsel, Wiederherstellen der Position nach Neuladen.
+**Nicht geprüft:** echtes iPhone (kein Simulator auf dem Mac) — der Fehler selbst
+lässt sich nur dort nachstellen.
 
 ### Pausenziel je Satz (ab v39)
 
@@ -319,6 +356,7 @@ Altbestand ohne die neuen Felder).
     benachrichtigung: true,            // lokale Notification am Pausenende
     hintergrundSignal: false,          // Opt-in: stille Tonspur (unterbricht Musik)
     coach: true,                       // Coach-Empfehlungen an/aus
+    neele: false,                      // Neele-Modus (ab v46), siehe Abschnitt 9c
     restCompound: 180, restIsolation: 90,   // Klassik-Modus-Pausen (Coach aus)
     incUpper: 2.5, incLower: 5,             // Klassik-Modus-Inkremente
     lastExport: null, groesseCm: null,      // Export-Erinnerung (7 Tage), BMI
@@ -328,6 +366,7 @@ Altbestand ohne die neuen Felder).
   },
   customExercises: [ { id: 'cu-…', name, mg, eq, compound, mgOk? } ],   // mgOk = Zuordnung von Hand bestätigt
   exerciseSettings: { [exId]: { restSec?, notiz?,
+                       schritt1?: true|false,    // Neele-Modus: Antwort auf „Schritt von 1 kg möglich?"
                        periode?: { aktiv, basis, saetze, reps, seit } } },   // Overrides pro Übung
                                           // periode = 4-Wochen-Block, `seit` immer ein Montag
   templates: [ { id: 't-…', name, createdAt,
@@ -375,7 +414,7 @@ Reihenfolge in der Tab-Bar: **Profil · Verlauf · Start (Mitte, hervorgehoben) 
    ISO-Wochen, umschaltbar Sätze/Tonnage), Trainings pro Woche, letzte PRs.
 5. **Daten** — Körpergewicht (Chart mit 7-Tage-Trend, BMI), Design & Signale (Theme,
    Ton, Benachrichtigung, Hintergrund-Signal, Vibration), Coach-Schalter (+
-   Klassik-Parameter wenn aus), Strava, Pausen-Push, Datenverwaltung (JSON-Export/
+   Klassik-Parameter wenn aus), Schalter „Neele-Modus" (Abschnitt 9c), Strava, Pausen-Push, Datenverwaltung (JSON-Export/
    -Import, Strong-Import, Backup wiederherstellen, alles löschen).
 
 ## 7. Workout-Maschine und Pausen-Timer
@@ -847,6 +886,82 @@ Gerät sonst (verschlüsselt) Richtung Push-Dienst.
 | Rio et al. 2015, *Br J Sports Med* 49(19):1277–83 | Isometrie senkt Sehnenschmerz ~45 min ohne Kraftverlust → Werkzeug der Stufe 1 und der roten Ampel |
 | Liu, Li & Yang 2026, *BMC Sports Sci Med Rehabil* | Netzwerk-Metaanalyse: **keine** Übungsform der HSR überlegen → der Modus schreibt keine exotische Übungsform vor |
 | Buist et al. 2008; Impellizzeri et al. 2020 | Die 10-%-Regel und der ACWR halten der Prüfung nicht stand → schlichter 5-%-Deckel statt Quotient |
+
+## 9c. Neele-Modus (ab v46)
+
+Ein Schalter unter Daten ▸ Training (`S.settings.neele`). Er passt die App an Neele an,
+die sie auf ihrem eigenen Handy nutzt — jede Installation hat ihren eigenen Speicher,
+ihre Daten sind damit von selbst getrennt. **Der Schalter ändert nur Verhalten und
+Anzeige.** Er löscht nichts und lässt sich jederzeit zurücknehmen.
+
+### Warum es keine eigene Coach-Logik für Frauen gibt
+
+| Frage | Befund | Folge |
+|---|---|---|
+| Aufbau | Muskelzuwachs relativ zum Ausgangswert gleich (Refalo et al. 2025, 29 Studien). Kraft im Unterkörper gleich, im Oberkörper relativ größerer Zuwachs bei Frauen (Roberts et al. 2020) | Reserve-Nachweis, Plateau-Regel und Zurücknehmen bleiben unverändert |
+| Volumen | Mehr Einheiten/Wochenvolumen wirken auch bei Frauen (Hagstrom et al. 2020; Molinari et al. 2024); Geschlecht verbessert die Dosis-Vorhersage kaum (Swinton et al. 2024) | Gleiche Bereiche in `VOLUMEN`, gleicher Wochen-Check |
+| Wdh. je Last | Geschlecht verändert die Beziehung Last ↔ Wiederholungen nicht klar (Nuzzo et al. 2024) | e1RM-Rückrechnung bleibt |
+| Erholung im Satzwechsel | Bankdrücken 5er-Sätze, 75 %, 90 s Pause: Frauen 58 Wdh., Männer 30; Erholung über 72 h gleich (Nuckols et al. 2026). Übersicht über 34 Studien: meist kaum Unterschied, sonst ermüden Männer stärker, v. a. bei kurzen Pausen (Amdi et al. 2025) | Pausenziele 30 s kürzer |
+| Zyklus | Kein belastbarer Einfluss der Phase auf Kraft oder Aufbau (Colenso-Semple et al. 2023, 2025); Training nach Zyklusphase ohne Vorteil (RCT 2026, 24 Frauen) | **Bewusst keine Zyklus-Steuerung** |
+
+Nicht verwendet: Barbalho et al. 2019 („5–10 Wochensätze reichen bei trainierten
+Frauen") — die Daten der Arbeitsgruppe wurden als unplausibel beanstandet.
+
+### Was der Modus ändert
+
+1. **Reha ruht.** `rehaFuer()` liefert im Modus nichts; damit entfallen Reha-Tag,
+   Schmerz-Sheet, Morgen-Check, Profil-Abschnitt und die Morgen-Erinnerung
+   (`rehaMorgenPushPlanen()` storniert sich). Der Reha-Bereich in Daten ist
+   ausgeblendet. Hintergrund: `rehaInit` schaltet bei **jeder** frischen Installation
+   eine Reha für die Beine ein — das ist Oles Knie, nicht Neeles.
+2. **Periodisierung ruht.** `periodFuer()` liefert nichts; `kraftzielUebungen()` ist
+   leer, der Kraftziel-Punkt im Wochen-Check entfällt, `blockLage()` sperrt nichts.
+   Hintergrund: `periodInit` startet ab Werk einen Bank-Block bei 105 kg.
+3. **Pausenziele 30 s kürzer** (`Coach.NEELE_PAUSE_DELTA`, über `pauseDelta()` an
+   `Coach.pauseFuer/pauseInfo(ex, delta)`): Beine/Gesäß 3:00, Brust/Rücken/Core 2:30,
+   kleine Gruppen 2:00. Untergrenze `PAUSE_BODEN = 120`. Von Hand gesetzte Pausen
+   (Plan, Übung, Satz) haben weiter Vorrang; im Klassik-Modus (Coach aus) gilt der
+   Abschlag nicht.
+4. **Die 1-kg-Frage** (Oles Vorschlag, 10.12.2026): Das Studio hat nicht überall feine
+   Gewichte, also wird nicht geraten, sondern gefragt — aber **nur dort, wo es etwas
+   ändert**. Maßstab ist die Grenze, die der Coach ohnehin hat: Ein Gewichtsschritt
+   trägt, solange er höchstens 10 % der Last ist (`schritt()`). Bei Beinpresse,
+   Kniebeuge oder Bankdrücken ab 25 kg passt der normale 2,5-kg-Schritt — dort wird
+   **nie** gefragt, der Coach rechnet wie im Ole-Modus. Nur die beiden Ergebnisse des
+   Zweigs „kein tragfähiger Schritt" in `empfehlungKern` tragen `grobPct` (so viel
+   Prozent wären 2,5 kg auf diese Last; typisch Curls, Seitheben, Trizeps am Kabel).
+   Steht so ein Vorschlag an und hat die Übung noch keine Antwort, zeigt die Karte
+   unter dem Chip „2,5 kg mehr wären hier ein Sprung von rund 21 %. Geht bei dieser
+   Übung ein Schritt von 1 kg?" (`schrittFrageOffen`). Die Antwort liegt in
+   `S.exerciseSettings[id].schritt1` und ist in den Übungs-Einstellungen änderbar
+   (dort ersetzt die Zeile im Modus den Periodisierungs-Abschnitt; über diesen
+   Schalter lässt sich der 1-kg-Schritt auch bei einer Übung einschalten, bei der
+   nie gefragt wurde).
+   - **Ja** → `coachEx()` reicht die Übung mit `raster: 1` an den Coach;
+     `rasterFuer()` nimmt das vor der Geräte-Tabelle. Die Plus-/Minus-Knöpfe gehen
+     für diese Übung in 1-kg-Schritten (`kgSchritt`).
+   - **Nein** → unverändert das 2,5-kg-Raster: Der Coach steigert zuerst über
+     Wiederholungen (`typ: 'wdh'`) und nimmt den groben Sprung erst, wenn die
+     Wiederholungen ihn tragen. Ein Zusatzsatz kommt wie überall nur über die
+     Plateau-Regel.
+   Auch mit 1-kg-Raster gilt die 10-%-Grenze: 1 kg auf 6 kg sind 17 % — dann geht es
+   ebenfalls zuerst über Wiederholungen.
+
+5. **Eigenes Design** (Oles Wunsch, 10.12.2026: „pink weiß"): `applyTheme()` setzt
+   im Modus `data-theme="hell"` plus `data-neele` am `<html>` und die
+   `theme-color`-Meta auf Pink. Der Block `:root[data-neele]` in `style.css` legt
+   die Palette über das helle Design; die Markenrolle `--blue*` trägt dort Pink,
+   deshalb brauchen Knöpfe, Chips, Charts und Tab-Leiste keine eigenen Regeln.
+   Eigene Regeln gibt es nur für den Streifen hinter der iOS-Statusleiste (weißer
+   Systemtext auf hellem Fond wäre unsichtbar), für angehobene Deckkraft an sechs
+   Stellen und für pinke Schalter. Die Design-Auswahl in Daten ruht im Modus,
+   `S.settings.theme` bleibt unverändert gespeichert. Oles helles und dunkles
+   Design sind nicht berührt. Palette, Kontrastwerte und Begründungen stehen in
+   `DESIGN.md` („Neele-Design"); `test-neele.js` rechnet die Kontraste direkt aus
+   den Werten in `style.css` nach.
+
+Alles andere ist identisch. `test-neele.js` deckt alle fünf Punkte ab, einschließlich
+„Daten bleiben erhalten" und „Modus aus = Verhalten wie vorher".
 
 ## 10. Wochenplan
 

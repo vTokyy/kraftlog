@@ -14,7 +14,8 @@ function hol(name) {
   if (!m) { console.error('FEHLER: ' + name + ' nicht in app.js gefunden'); process.exit(1); }
   return m[0];
 }
-const namen = ['isDone', 'workingSets', 'sessionsFor', 'lastSessionFor', 'periodFuer', 'periodWoche',
+const namen = ['neeleAn', 'pauseDelta', 'schritt1Fuer', 'coachEx',
+  'isDone', 'workingSets', 'sessionsFor', 'lastSessionFor', 'periodFuer', 'periodWoche',
   'rehaFuer', 'rehaAktiveGruppen', 'rehaExAktiv', 'repRangeText', 'coachKontext', 'kraftzielUebungen',
   'blockLage', 'plusJuengst', 'coachPlan', 'planSteht', 'progressionFor', 'wochenplanTage',
   'wochenplanVolumen', 'vorschlagAufSaetze', 'buildWoExercise', 'satzVorgabe'];

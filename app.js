@@ -61,6 +61,7 @@ function defaults() {
       benachrichtigung: true,
       hintergrundSignal: false,
       coach: true,
+      neele: false,          // Neele-Modus: keine Reha, kein Kraftblock, kürzere Pausen, 1-kg-Frage
       goku: true,
       restCompound: 180, restIsolation: 150,   // Klassik-Modus; 2:30 ist auch hier die Untergrenze
       incUpper: 2.5, incLower: 5, lastExport: null,
@@ -139,6 +140,7 @@ function sanitizeState(s) {
   if (typeof s.settings.workerKey !== 'string') s.settings.workerKey = '';
   s.settings.pushInhalt = s.settings.pushInhalt === true;
   s.settings.goku = s.settings.goku !== false;
+  s.settings.neele = s.settings.neele === true;
   s.workouts = s.workouts.filter(w => w && Array.isArray(w.exercises) && typeof w.startedAt === 'number');
   s.templates = s.templates.filter(t => t && Array.isArray(t.exercises));
   s.templates.forEach(t => {
@@ -289,9 +291,52 @@ function exById(id) {
   return allExercises().find(e => e.id === id) || { id, name: 'Gelöschte Übung', mg: MGS[0], eq: EQS[0], compound: false };
 }
 function restDefault(exId) { return exById(exId).compound ? S.settings.restCompound : S.settings.restIsolation; }
+/* ---------- Neele-Modus (ab v46) ----------
+ * Ein Schalter in den Einstellungen, der die App an Neele anpasst. Er ändert
+ * nur Verhalten und Anzeige — gespeicherte Daten bleiben unberührt, der
+ * Schalter lässt sich jederzeit zurücknehmen:
+ *   1. Reha-Modus ruht und ist ausgeblendet (`rehaFuer` liefert nichts).
+ *   2. Periodisierung/Kraftziel ruht und ist ausgeblendet (`periodFuer`).
+ *   3. Pausenziele des Coaches 30 s kürzer (`pauseDelta`).
+ *   4. Steht eine Steigerung an, fragt der Coach einmal je Übung, ob dort ein
+ *      Schritt von 1 kg möglich ist (`S.exerciseSettings[id].schritt1`).
+ *      Ja → der Coach rechnet für diese Übung im 1-kg-Raster (`coachEx`).
+ *      Nein → es bleibt beim 2,5-kg-Raster, und wo das zu grob ist, steigert
+ *      der Coach wie bisher zuerst über Wiederholungen.
+ * Studienlage und Begründung: ARCHITEKTUR.md, Abschnitt „Neele-Modus". */
+function neeleAn() {
+  return !!(S.settings && S.settings.neele === true);
+}
+function pauseDelta() {
+  return neeleAn() ? Coach.NEELE_PAUSE_DELTA : 0;
+}
+/* Antwort auf die 1-kg-Frage: true, false oder null (noch nicht gefragt). */
+function schritt1Fuer(exId) {
+  const o = S.exerciseSettings && S.exerciseSettings[exId];
+  return (o && typeof o.schritt1 === 'boolean') ? o.schritt1 : null;
+}
+/* Die Übung so, wie der Coach sie rechnen soll: mit feinem Raster, wenn der
+   Neele-Modus läuft und 1-kg-Schritte für diese Übung bestätigt sind. */
+function coachEx(ex) {
+  if (!ex || !neeleAn() || schritt1Fuer(ex.id) !== true) return ex;
+  return Object.assign({}, ex, { raster: Coach.RASTER_FEIN });
+}
+/* Schrittweite der Plus-/Minus-Knöpfe im Training. */
+function kgSchritt(exId) {
+  return (neeleAn() && schritt1Fuer(exId) === true) ? Coach.RASTER_FEIN : 2.5;
+}
+/* Soll die 1-kg-Frage unter dem Vorschlag stehen? Nur wenn eine Steigerung
+   ansteht, der normale Schritt dafür aber zu grob ist (`grobPct`: mehr als
+   10 % der Last), und die Übung noch keine Antwort hat. Bei schweren Übungen
+   passt der normale Schritt — dort wird nie gefragt. */
+function schrittFrageOffen(ex, prog) {
+  if (!neeleAn() || S.settings.coach === false) return false;
+  if (!ex || !prog || !(prog.grobPct > 0)) return false;
+  return schritt1Fuer(ex.id) === null;
+}
 /* Standardpause: Coach-Kategorie (differenziert nach Übungstyp/Muskelgruppe) oder Pauschalwerte */
 function pauseStandard(exId) {
-  return (S.settings.coach !== false) ? Coach.pauseFuer(exById(exId)) : restDefault(exId);
+  return (S.settings.coach !== false) ? Coach.pauseFuer(exById(exId), pauseDelta()) : restDefault(exId);
 }
 function restTarget(exId, tplRest) {
   if (tplRest) return tplRest;
@@ -314,6 +359,7 @@ function restTarget(exId, tplRest) {
  * steht nach zwei Wochen Pause falsch da. */
 function periodFuer(exId) {
   if (S.settings.coach === false) return null;
+  if (neeleAn()) return null;   // Neele-Modus: kein Kraftblock
   const o = S.exerciseSettings[exId];
   const p = o && o.periode;
   return (p && p.aktiv === true && p.basis > 0) ? p : null;
@@ -595,6 +641,19 @@ function periodFeldSetzen(el) {
   saveSoon();
 }
 
+/* Neele-Modus: die Antwort auf die 1-kg-Frage nachträglich ändern. */
+function schrittEinstellungHtml(ex) {
+  if (S.settings.coach === false || ex.hint) return '';
+  const a = schritt1Fuer(ex.id);
+  return '<div class="setting-row"><div class="li-main"><div class="li-title li-title-sm">Schritt von 1 kg möglich</div>' +
+    '<div class="li-sub li-sub-wrap">' +
+    (a === true ? 'Der Coach steigert hier in 1-kg-Schritten.'
+      : (a === false ? 'Der Coach rechnet mit 2,5-kg-Schritten. Wo das zu grob ist, steigert er zuerst über Wiederholungen.'
+        : 'Noch nicht beantwortet. Der Coach fragt nur, wenn 2,5 kg bei dieser Übung ein zu großer Sprung wären (mehr als 10 % des Gewichts).')) +
+    '</div></div>' +
+    '<label class="switch"><input type="checkbox" data-exschritt="1" data-id="' + esc(ex.id) + '"' + (a === true ? ' checked' : '') + '><span class="knob"></span></label></div>';
+}
+
 /* Periodisierung in den Übungs-Einstellungen: Schalter, drei Zahlen, Blockplan.
    Mehr braucht es nicht — Wochen, Lasten und Pausen ergeben sich daraus. */
 function periodEinstellungHtml(ex) {
@@ -758,7 +817,7 @@ function repRangeText(repMin, repMax) {
   return (repMin === repMax) ? (repMin + ' Wdh.') : (repMin + '–' + repMax + ' Wdh.');
 }
 function progressionFor(exId, repMin, repMax, wex, extra) {
-  const ex = exById(exId);
+  const ex = coachEx(exById(exId));
   /* Zeit-/Strecken-Übungen (Plank, Farmer's Walk …): Wdh.-Feld enthält Sekunden/Meter —
      die Wiederholungs-Logik würde Unsinn empfehlen. */
   if (ex.hint) {
@@ -808,7 +867,7 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
     }
     return {
       typ: 'neu', text: 'Erstes Mal — Arbeitsgewicht für ' + repRangeText(repMin, repMax) + ' finden',
-      grund: coachAn ? ('Kategorie: ' + k.label + '. Empfohlener Zielbereich: ' + k.repMin + '–' + k.repMax + ' Wdh., Satzpause ~' + fmtMinSek(Coach.pauseFuer(ex)) + ' min. Wähle ein Gewicht, mit dem du das untere Ziel technisch sauber schaffst — gesteigert wird ab der nächsten Einheit automatisch.') : null
+      grund: coachAn ? ('Kategorie: ' + k.label + '. Empfohlener Zielbereich: ' + k.repMin + '–' + k.repMax + ' Wdh., Satzpause ~' + fmtMinSek(Coach.pauseFuer(ex, pauseDelta())) + ' min. Wähle ein Gewicht, mit dem du das untere Ziel technisch sauber schaffst — gesteigert wird ab der nächsten Einheit automatisch.') : null
     };
   }
   const ws = workingSets(sess[sess.length - 1].wex);
@@ -896,6 +955,7 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
  * Anstieg — die Regel aus Silbernagel et al. 2007 fragt nach der VERÄNDERUNG.
  */
 function rehaFuer(mg) {
+  if (neeleAn()) return null;   // Neele-Modus: Reha ruht, Daten bleiben erhalten
   const r = S.reha && S.reha[mg];
   return (r && r.aktiv) ? r : null;
 }
@@ -1326,7 +1386,9 @@ let confettiTimer = null;
 function burstConfetti() {
   if (!magBewegung()) return;
   const c = $('#confetti');
-  const farben = ['#0a84ff', '#34c759', '#ff9500', '#ff3b30', '#ffcc00', '#5e5ce6'];
+  const farben = neeleAn()
+    ? ['#e83e8c', '#f7a8cb', '#c8186a', '#ffcc00', '#b98cf0', '#ff8fb8']
+    : ['#0a84ff', '#34c759', '#ff9500', '#ff3b30', '#ffcc00', '#5e5ce6'];
   let html = '';
   for (let i = 0; i < 36; i++) {
     html += '<div class="confetti-piece" style="left:' + (Math.random() * 100).toFixed(1) + '%;background:' + farben[i % 6] +
@@ -1426,6 +1488,8 @@ let statMode = 'saetze';
    Wer die Ansicht wechselt, setzt dieses Flag; render() verbraucht es einmal. */
 let viewAnim = false;
 function markViewAnim() { viewAnim = true; }
+/* Gescrollt wird in #view, nicht im Dokument (App-Hülle, ab v46). */
+function nachOben() { const v = $('#view'); if (v) v.scrollTop = 0; }
 function render() {
   document.querySelectorAll('#tabbar .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   const v = $('#view');
@@ -1861,6 +1925,18 @@ function renderExCard(wex, xi, progVorab) {
       (prog.planText ? '<span class="prog-plan">' + esc(prog.planText) + '</span>' : '') +
       '</button>' + warum + '</div>';
   }
+  /* Neele-Modus: Die Reserve für mehr Gewicht ist nachgewiesen, aber 2,5 kg wären
+     bei dieser Last ein zu großer Sprung — jetzt hängt der Vorschlag daran, ob
+     das Studio hier einen feineren Schritt hergibt. Einmal fragen, Antwort an
+     der Übung merken. */
+  if (schrittFrageOffen(ex, prog)) {
+    h += '<div class="schritt-frage"><span class="schritt-frage-text">2,5 kg mehr wären hier ein Sprung von rund ' + prog.grobPct +
+      ' %. Geht bei dieser Übung ein Schritt von 1 kg?</span>' +
+      '<span class="schritt-frage-knoepfe">' +
+      '<button class="btn btn-small btn-primary" data-action="schritt-antwort" data-id="' + esc(ex.id) + '" data-ja="1">Ja</button>' +
+      '<button class="btn btn-small" data-action="schritt-antwort" data-id="' + esc(ex.id) + '" data-ja="0">Nein</button>' +
+      '</span></div>';
+  }
   /* Rückmeldungs-Zeile: erscheint, sobald ein Arbeitssatz steht. Vorher gibt es
      nichts zu bewerten, hinterher ist sie der wichtigste Eintrag der Übung. */
   if (rehaExAktiv(ex) && wex.sets.some(s => s.done === true && !s.warmup)) {
@@ -2161,7 +2237,7 @@ function startWorkout(tplId) {
   zeigeWorkout = true;
   save();
   render();
-  window.scrollTo(0, 0);
+  nachOben();
 }
 function checkSet(xi, si) {
   const aw = S.activeWorkout;
@@ -2335,7 +2411,7 @@ function finishWorkout() {
   tab = 'verlauf';
   verlaufSub = { id: w.id };
   render();
-  window.scrollTo(0, 0);
+  nachOben();
   if (stravaVerbunden() && S.settings.strava.autoPost !== false) stravaPosteWorkout(w.id, true);
   /* Weicht das Training vom Plan ab? → fragen, ob der Plan aktualisiert werden soll */
   const tpl = w.templateId ? S.templates.find(t => t.id === w.templateId) : null;
@@ -3056,7 +3132,7 @@ function renderUebungDetail() {
     '<input class="input-mini" inputmode="numeric" placeholder="auto" value="' + (os.restSec || '') + '" data-exset="restSec" data-id="' + esc(ex.id) + '"><span class="li-sub">s</span></div>' +
     '<div class="form-row"><label>Notiz (z. B. Sitzeinstellung, Griffbreite)</label>' +
     '<textarea class="input" data-exset="notiz" data-id="' + esc(ex.id) + '">' + esc(os.notiz || '') + '</textarea></div>';
-  h += periodEinstellungHtml(ex);
+  h += neeleAn() ? schrittEinstellungHtml(ex) : periodEinstellungHtml(ex);
   /* Historie */
   h += '<div class="section-title">Historie</div>';
   if (!sess.length) h += '<div class="empty"><p>Noch keine Einheiten mit dieser Übung.</p></div>';
@@ -3222,10 +3298,13 @@ function renderDaten() {
   h += '<button class="btn btn-block btn-soft bw-btn" data-action="bw-add">+ Gewicht eintragen</button></div>';
   h += settingRow('Größe', 'in cm — für den BMI', miniInput('groesseCm', st.groesseCm || ''));
   h += '<div class="section-title">Darstellung & Signale</div>' +
-    settingRow('Design', 'Automatisch folgt dem System',
-      '<select data-set="theme">' +
-      [['auto', 'Automatisch'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(o =>
-        '<option value="' + o[0] + '"' + (st.theme === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>') +
+    (neeleAn()
+      ? settingRow('Design', 'Im Neele-Modus gilt das helle Design in Pink und Weiß. Deine Auswahl ist gemerkt und gilt wieder, sobald der Modus aus ist.',
+          '<span class="li-sub">Neele</span>')
+      : settingRow('Design', 'Automatisch folgt dem System',
+          '<select data-set="theme">' +
+          [['auto', 'Automatisch'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(o =>
+            '<option value="' + o[0] + '"' + (st.theme === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>')) +
     settingRow('Ton', 'Glockenton am Pausenende — mischt sich mit laufender Musik, ohne sie zu stoppen',
       switchHtml('sound', st.sound)) +
     settingRow('Benachrichtigung', 'Systemmeldung am Pausenende; die Erlaubnis fragt dein Gerät beim ersten abgehakten Satz ab',
@@ -3236,10 +3315,18 @@ function renderDaten() {
       switchHtml('vibration', st.vibration));
   h += '<div class="section-title">Training</div>' +
     settingRow('Intelligenter Coach', 'Pausen, Steigerungen und Wdh.-Ziele je nach Übungstyp & Muskelgruppe (evidenzbasiert), mit RPE-Autoregulation und Deload-Logik', switchHtml('coach', st.coach !== false)) +
-    settingRow('Goku-Maskottchen', 'Son Goku begrüßt dich auf der Startseite und feiert dein Trainingsende — nie während des Trainings', switchHtml('goku', st.goku !== false));
-  if (st.coach !== false) h += rehaEinstellungenHtml();
+    settingRow('Goku-Maskottchen', 'Son Goku begrüßt dich auf der Startseite und feiert dein Trainingsende — nie während des Trainings', switchHtml('goku', st.goku !== false)) +
+    settingRow('Neele-Modus', 'Passt die App an Neele an: eigenes Design in Pink und Weiß, keine Knie-Reha, kein Bankdrück-Block, Pausenziele 30 s kürzer, und bei leichten Gewichten fragt der Coach, ob ein Schritt von 1 kg möglich ist. Gespeicherte Daten bleiben unverändert.', switchHtml('neele', st.neele === true));
+  if (st.coach !== false && neeleAn()) {
+    h += '<div class="info-box">Neele-Modus aktiv. Reha und Periodisierung ruhen und sind ausgeblendet, ihre Daten bleiben gespeichert. ' +
+      'Die Regeln für Steigerung, Satzzahl und Wochen-Check sind dieselben wie sonst: Frauen bauen relativ gesehen genauso gut auf wie Männer ' +
+      '(Refalo et al. 2025; Roberts et al. 2020). Kürzer sind nur die Pausen, weil die Erholung zwischen den Sätzen im Mittel schneller geht ' +
+      '(Nuckols et al. 2026). Training nach Zyklusphase ist bewusst nicht eingebaut — die Studienlage zeigt dafür keinen Vorteil ' +
+      '(Colenso-Semple et al. 2023).</div>';
+  }
+  if (st.coach !== false && !neeleAn()) h += rehaEinstellungenHtml();
   if (st.coach !== false) {
-    h += '<div class="info-box">Der Coach setzt die Standards automatisch — z. B. ~3:30 min Pause und ~5-%-Schritte bei Beine-Grundübungen, 1:30 min und kleinste Schritte bei Bizeps &amp; Co. Pro Plan oder pro Übung kannst du die Pause weiterhin manuell überschreiben. Im Training zeigt dir „Warum?" die Begründung jeder Empfehlung.</div>';
+    h += '<div class="info-box">Der Coach setzt die Standards automatisch — z. B. ~' + fmtMinSek(Coach.pauseFuer({ mg: 'Beine' }, pauseDelta())) + ' min Pause und ~5-%-Schritte bei Beine-Grundübungen, ' + fmtMinSek(Coach.pauseFuer({ mg: 'Bizeps' }, pauseDelta())) + ' min und kleinste Schritte bei Bizeps &amp; Co. Pro Plan oder pro Übung kannst du die Pause weiterhin manuell überschreiben. Im Training zeigt dir „Warum?" die Begründung jeder Empfehlung.</div>';
   } else {
     h += settingRow('Pause Grundübung', 'Standard in Sekunden', miniInput('restCompound', st.restCompound)) +
       settingRow('Pause Isolationsübung', 'Standard in Sekunden', miniInput('restIsolation', st.restIsolation)) +
@@ -4077,15 +4164,24 @@ function stravaOAuthRueckkehr() {
 }
 
 /* ---------- Theme ---------- */
+/* Im Neele-Modus gilt fest das Neele-Design (hell, Pink und Weiß): data-theme
+   "hell" schließt die Dunkel-Regeln aus, data-neele legt die Pink-Palette
+   darüber (style.css). Die Design-Auswahl in Daten ruht so lange. */
 function applyTheme() {
-  const t = S.settings.theme;
-  if (t === 'hell' || t === 'dunkel') document.documentElement.dataset.theme = t;
-  else delete document.documentElement.dataset.theme;
+  const de = document.documentElement;
+  const neele = neeleAn();
+  const t = neele ? 'hell' : S.settings.theme;
+  if (t === 'hell' || t === 'dunkel') de.dataset.theme = t;
+  else delete de.dataset.theme;
+  if (neele) de.dataset.neele = '1';
+  else delete de.dataset.neele;
+  const leiste = document.querySelector('meta[name="theme-color"]');
+  if (leiste) leiste.setAttribute('content', neele ? '#c8186a' : '#0071e3');
 }
 
 /* ---------- Aktionen (Klick-Dispatch über data-action) ---------- */
 const ACTIONS = {
-  'tab': el => { markViewAnim(); tab = el.dataset.tab; trainSub = null; uebSub = null; verlaufSub = null; editDraft = null; tplDraft = null; planAuswahl = null; satzAuswahl = null; closeSheet(); render(); window.scrollTo(0, 0); },
+  'tab': el => { markViewAnim(); tab = el.dataset.tab; trainSub = null; uebSub = null; verlaufSub = null; editDraft = null; tplDraft = null; planAuswahl = null; satzAuswahl = null; closeSheet(); render(); nachOben(); },
   'sheet-close': () => closeSheet(),
 
   /* Reha-Modus */
@@ -4146,7 +4242,7 @@ const ACTIONS = {
   'plaene': () => { markViewAnim(); trainSub = 'plaene'; tplDraft = null; planAuswahl = null; render(); },
 
   /* Wochenplan */
-  'wochenplan': () => { markViewAnim(); trainSub = 'wochenplan'; render(); window.scrollTo(0, 0); },
+  'wochenplan': () => { markViewAnim(); trainSub = 'wochenplan'; render(); nachOben(); },
   'wp-tag': el => {
     const tag = el.dataset.tag;
     if (!S.templates.length) { showToast('Lege zuerst einen Plan an'); return; }
@@ -4255,7 +4351,7 @@ const ACTIONS = {
     trainSub = 'tpl-editor';
     closeSheet();
     render();
-    window.scrollTo(0, 0);
+    nachOben();
   },
   'tpl-menu': el => {
     const t = S.templates.find(x => x.id === el.dataset.id);
@@ -4588,10 +4684,11 @@ const ACTIONS = {
   'step': el => {
     const aw = S.activeWorkout;
     if (!aw) return;
-    const s = aw.exercises[+el.dataset.ex].sets[+el.dataset.set];
+    const wexStep = aw.exercises[+el.dataset.ex];
+    const s = wexStep.sets[+el.dataset.set];
     if (s.done === true) return;
     const feld = el.dataset.field;
-    const inc = feld === 'kg' ? 2.5 : 1;
+    const inc = feld === 'kg' ? kgSchritt(wexStep.exId) : 1;
     let v = (s[feld] != null ? s[feld] : 0) + inc * (+el.dataset.dir);
     if (v < 0) v = 0;
     if (feld === 'reps') v = Math.round(v);
@@ -4599,6 +4696,18 @@ const ACTIONS = {
     const inp = el.parentElement.querySelector('input');
     if (inp) inp.value = feld === 'kg' ? fmtInput(v) : v;
     saveSoon();
+  },
+  /* Neele-Modus: Antwort auf „Geht hier ein Schritt von 1 kg?". Sie hängt an der
+     Übung, nicht am Training — beim nächsten Mal wird nicht wieder gefragt. */
+  'schritt-antwort': el => {
+    const id = el.dataset.id;
+    const ja = el.dataset.ja === '1';
+    const o = S.exerciseSettings[id] || (S.exerciseSettings[id] = {});
+    o.schritt1 = ja;
+    save();
+    render();
+    showToast(ja ? 'Gemerkt: 1-kg-Schritte bei dieser Übung'
+                 : 'Gemerkt: Hier geht es zuerst über Wiederholungen');
   },
   /* Der Vorschlag wird hier neu gerechnet statt aus data-Attributen gelesen:
      Ein Satzplan ist eine Liste, kein Attributwert — und die Quelle bleibt so
@@ -4686,7 +4795,7 @@ const ACTIONS = {
       '<div class="info-box">Satzpause: <b>' + fmtMinSek(restTarget(wex.exId, wex.restSec)) + ' min</b><br>' +
       ((wex.restSec || (S.exerciseSettings[wex.exId] && S.exerciseSettings[wex.exId].restSec))
         ? 'Von dir festgelegt (Plan- bzw. Übungs-Einstellung).'
-        : (S.settings.coach !== false ? esc(Coach.pauseInfo(ex).grund) : 'Pauschalwert aus den Einstellungen (Klassik-Modus).')) + '</div>' +
+        : (S.settings.coach !== false ? esc(Coach.pauseInfo(ex, pauseDelta()).grund) : 'Pauschalwert aus den Einstellungen (Klassik-Modus).')) + '</div>' +
       '<div class="mini-note">' + esc(Coach.QUELLEN) + '</div>' +
       (prog.reha ? '<div class="mini-note">' + esc(Coach.REHA_QUELLEN) + '</div>' : '') +
       (prog.periode ? '<div class="mini-note">' + esc(Coach.PERIOD_QUELLEN) + '</div>' : '') +
@@ -4718,8 +4827,8 @@ const ACTIONS = {
     }
     showToast('Alle Sätze sind bereits abgehakt');
   },
-  'wo-minimieren': () => { zeigeWorkout = false; render(); window.scrollTo(0, 0); },
-  'wo-zurueck': () => { tab = 'start'; zeigeWorkout = true; trainSub = null; closeSheet(); render(); window.scrollTo(0, 0); },
+  'wo-minimieren': () => { zeigeWorkout = false; render(); nachOben(); },
+  'wo-zurueck': () => { tab = 'start'; zeigeWorkout = true; trainSub = null; closeSheet(); render(); nachOben(); },
   'wo-ex-notiz': el => {
     const wex = S.activeWorkout.exercises[+el.dataset.ex];
     openSheet('<div class="sheet-title">Notiz — ' + esc(exById(wex.exId).name) + '</div>' +
@@ -4959,7 +5068,7 @@ const ACTIONS = {
       radHtml() +
       '<div class="mini-note">Automatisch wären es ' + fmtMinSek(pauseStandard(wex.exId)) + ' min — ' +
       (pw ? 'in dieser Periodisierungswoche ' + fmtMinSek(pw.pause) + ' min. ' : '') +
-      (S.settings.coach !== false ? esc(Coach.pauseInfo(ex).grund) : 'Pauschalwert aus den Einstellungen.') + '</div>' +
+      (S.settings.coach !== false ? esc(Coach.pauseInfo(ex, pauseDelta()).grund) : 'Pauschalwert aus den Einstellungen.') + '</div>' +
       '<div class="sheet-actions">' +
       '<button class="btn btn-primary" data-action="wo-ex-pause-set" data-ex="' + xi + '" data-dauer="immer">' +
       'Immer für diese Übung <span class="rad-wert" id="rad-wert">' + fmtMinSek(jetzt) + '</span></button>' +
@@ -5112,7 +5221,7 @@ const ACTIONS = {
 
   /* Verlauf */
   'verlauf-home': () => { markViewAnim(); verlaufSub = null; editDraft = null; render(); },
-  'wo-open': el => { markViewAnim(); verlaufSub = { id: el.dataset.id }; render(); window.scrollTo(0, 0); },
+  'wo-open': el => { markViewAnim(); verlaufSub = { id: el.dataset.id }; render(); nachOben(); },
   'wo-edit': () => {
     const w = S.workouts.find(x => x.id === verlaufSub.id);
     if (!w) return;
@@ -5160,7 +5269,7 @@ const ACTIONS = {
   }),
 
   /* Übungen */
-  'ueb-open': el => { markViewAnim(); uebSub = { exId: el.dataset.id }; render(); window.scrollTo(0, 0); },
+  'ueb-open': el => { markViewAnim(); uebSub = { exId: el.dataset.id }; render(); nachOben(); },
   'ueb-back': () => { markViewAnim(); uebSub = null; render(); },
   'filter-mg': el => { uebFilter.mg = el.dataset.mg === 'Alle' ? null : el.dataset.mg; render(); },
   'filter-eq': el => { uebFilter.eq = el.dataset.eq === 'Alle Geräte' ? null : el.dataset.eq; render(); },
@@ -5650,6 +5759,15 @@ document.addEventListener('input', e => {
     saveSoon();
     return;
   }
+  /* Neele-Modus: 1-kg-Schritt je Übung */
+  if (el.dataset.exschritt) {
+    const id = el.dataset.id;
+    const o = S.exerciseSettings[id] || (S.exerciseSettings[id] = {});
+    o.schritt1 = el.checked;
+    save();
+    render();
+    return;
+  }
   /* Periodisierung je Übung */
   if (el.dataset.exper) {
     periodFeldSetzen(el);
@@ -5745,7 +5863,10 @@ document.addEventListener('change', e => {
     else if (k === 'stravaAuto') S.settings.strava.autoPost = el.checked;
     else if (el.type === 'checkbox') S.settings[k] = el.checked;
     save();
-    if (k === 'coach' || k === 'goku') render(); // Abhängige UI sofort aktualisieren
+    /* Neele-Modus an/aus entscheidet auch, ob eine Morgen-Erinnerung der Reha
+       ansteht: an → keine aktive Gruppe mehr → die Planung storniert sich. */
+    if (k === 'neele') { rehaMorgenPushPlanen(); applyTheme(); }
+    if (k === 'coach' || k === 'goku' || k === 'neele') render(); // Abhängige UI sofort aktualisieren
     return;
   }
 });
@@ -5788,7 +5909,7 @@ const SCROLL_KEY = 'kraftlog-wo-scroll';
 function scrollMerken() {
   const aw = S.activeWorkout;
   try {
-    if (aw && tab === 'start' && zeigeWorkout) localStorage.setItem(SCROLL_KEY, JSON.stringify({ wo: aw.startedAt, y: Math.round(window.scrollY) }));
+    if (aw && tab === 'start' && zeigeWorkout) localStorage.setItem(SCROLL_KEY, JSON.stringify({ wo: aw.startedAt, y: Math.round($('#view').scrollTop) }));
     else localStorage.removeItem(SCROLL_KEY);
   } catch (e) { }
 }
@@ -5797,25 +5918,23 @@ function scrollWiederherstellen() {
   try { m = JSON.parse(localStorage.getItem(SCROLL_KEY) || 'null'); } catch (e) { }
   const aw = S.activeWorkout;
   if (!m || !aw || m.wo !== aw.startedAt || !(m.y > 0) || tab !== 'start' || !zeigeWorkout) return;
-  requestAnimationFrame(() => window.scrollTo(0, m.y));
+  requestAnimationFrame(() => { $('#view').scrollTop = m.y; });
 }
-/* Feste Leisten neu verankern: Nach Kaltstart oder Rückkehr aus dem Hintergrund
-   hängt iOS fixe Elemente manchmal am Dokument statt am Viewport fest. Einmal
-   kurz aus dem Layout nehmen zwingt WebKit, die Ebene neu aufzubauen —
-   im selben Frame, also ohne sichtbares Flackern. */
-function leistenVerankern() {
-  ['timer-bar', 'tabbar', 'wo-ruecksprung'].forEach(id => {
-    const el = document.getElementById(id);
-    if (!el) return;
-    el.style.setProperty('display', 'none', 'important');
-    void el.offsetHeight;
-    el.style.removeProperty('display');
-  });
+/* Das Dokument selbst scrollt nie (App-Hülle, siehe style.css). iOS verschiebt
+   es trotzdem gelegentlich: Geht die Tastatur auf, schiebt WebKit die ganze
+   Seite nach oben, damit das Feld sichtbar wird — und holt sie beim Schließen
+   nicht immer zurück. Dann säße die App ein Stück zu hoch und ließe sich nicht
+   zurückschieben, weil das Dokument ja nicht scrollbar ist. Also: Sobald kein
+   Eingabefeld mehr den Fokus hat, steht das Dokument wieder auf null.
+   Solange getippt wird, bleibt die Verschiebung — die macht iOS mit Absicht. */
+function dokumentFest() {
+  const ae = document.activeElement;
+  if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT')) return;
+  if (window.scrollY || window.scrollX) window.scrollTo(0, 0);
 }
-function leistenVerankernBald() {
-  requestAnimationFrame(() => requestAnimationFrame(leistenVerankern));
-  window.addEventListener('scroll', leistenVerankern, { once: true, passive: true });
-}
+function dokumentFestBald() { setTimeout(dokumentFest, 120); }
+document.addEventListener('focusout', dokumentFestBald);
+window.addEventListener('scroll', dokumentFestBald, { passive: true });
 
 /* Offenes Training nach dem Öffnen: einfach weiter, ohne Nachfrage — meist war
    man nur kurz in einer anderen App und iOS hat die PWA aus dem Speicher
@@ -5888,13 +6007,12 @@ render();
 rehaMorgenPushPlanen();   // Auftrag beim Öffnen erneuern bzw. stornieren
 stravaOAuthRueckkehr();
 maybeResumePrompt();
-leistenVerankernBald();
 setInterval(tick, 500);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) { clearTimeout(saveTimer); save(); scrollMerken(); } // Debounce flushen — iOS feuert beforeunload nicht zuverlässig
   else {
     renderTimerBar();
-    leistenVerankernBald();
+    dokumentFestBald();
     if (S.activeWorkout && S.activeWorkout.rest) wakeLockAn(); // Wake Lock wird beim Verlassen freigegeben → erneuern
     if (swReg) { try { swReg.update(); } catch (e) { } }       // beim Öffnen nach Updates suchen
     swNeuladenWennBereit();                                    // vorgemerktes Update (nach Training) einspielen
@@ -5902,5 +6020,5 @@ document.addEventListener('visibilitychange', () => {
 });
 if (S.activeWorkout && S.activeWorkout.rest) wakeLockAn(); // laufende Pause nach App-Start weiter wachhalten
 window.addEventListener('beforeunload', () => { save(); scrollMerken(); });
-window.addEventListener('pageshow', e => { if (e.persisted) leistenVerankernBald(); });
+window.addEventListener('pageshow', e => { if (e.persisted) dokumentFestBald(); });
 })();

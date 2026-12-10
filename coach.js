@@ -287,7 +287,13 @@ window.KraftlogCoach = (function () {
     'Kabelzug':      2.5,
     'Körpergewicht': 2.5    // Zusatzgewicht am Gürtel/in der Weste
   };
+  /* Neele-Modus: Ist für eine Übung bestätigt, dass das Studio dort 1-kg-Schritte
+     hergibt, trägt die Übung `raster: 1` (gesetzt in app.js, `coachEx`). Das
+     schlägt die Geräte-Tabelle — die Antwort eines Menschen über sein Studio ist
+     genauer als jede Annahme über Gerätetypen. */
+  const RASTER_FEIN = 1;
   function rasterFuer(ex) {
+    if (ex && ex.raster > 0) return ex.raster;
     const r = ex && RASTER_EQ[ex.eq];
     if (r > 0) return r;
     const k = info(ex);
@@ -303,13 +309,36 @@ window.KraftlogCoach = (function () {
      immer still, bei denen das Studio nun einmal keine feinere Abstufung hat. */
   const WDH_UEBER_ZIEL = 3;
 
-  /* Unbekannte Muskelgruppe (eigene Übung mit fremdem mg): auf die Untergrenze fallen. */
-  function pauseInfo(ex) {
+  /* Neele-Modus: Pausenziele 30 s kürzer, nie unter 2:00.
+     Beleg: Bei Fünfersätzen Bankdrücken mit 75 % und 90 s Pause schafften
+     trainierte Frauen fast doppelt so viele Wiederholungen wie Männer, bei
+     gleich schneller Erholung über 72 h (Nuckols et al. 2026, PeerJ 14:e20542);
+     die Übersicht über 34 Studien findet meist kaum Unterschiede und, wo es
+     welche gibt, die stärkere Ermüdung bei Männern, vor allem mit kurzen Pausen
+     (Amdi et al. 2025, Int J Sports Med 46:809–816). Für den Muskelaufbau
+     bringen Pausen jenseits von ~90 s keinen messbaren Zusatznutzen (Singer et
+     al. 2024). Die Datenlage für den Unterkörper ist dünner als für den
+     Oberkörper — deshalb ein vorsichtiger Abschlag und kein halbierter Wert. */
+  const NEELE_PAUSE_DELTA = -30;
+  const PAUSE_BODEN = 120;
+  /* Unbekannte Muskelgruppe (eigene Übung mit fremdem mg): auf die Untergrenze fallen.
+     `delta` (Sekunden, optional): Abschlag auf den Standardwert, siehe oben. */
+  function pauseInfo(ex, delta) {
     const p = PAUSEN[ex && ex.mg];
-    if (!p) return { sec: PAUSE_MIN, grund: 'Standardpause 2:30 — für diese Muskelgruppe ist kein eigener Wert hinterlegt.' };
-    return { sec: Math.max(PAUSE_MIN, p.sec), grund: p.grund };
+    const basis = p
+      ? { sec: Math.max(PAUSE_MIN, p.sec), grund: p.grund }
+      : { sec: PAUSE_MIN, grund: 'Standardpause 2:30 — für diese Muskelgruppe ist kein eigener Wert hinterlegt.' };
+    if (!delta) return basis;
+    const sec = Math.max(PAUSE_BODEN, basis.sec + delta);
+    return {
+      sec: sec,
+      grund: fmtMinSekLokal(sec) + ' min — im Neele-Modus ' + Math.abs(delta) + ' s kürzer als der Standard von ' + fmtMinSekLokal(basis.sec) +
+             ' min. Frauen erholen sich zwischen den Sätzen im Mittel schneller (Nuckols et al. 2026; Amdi et al. 2025), ' +
+             'und für den Muskelaufbau bringen Pausen über etwa 90 s keinen messbaren Zusatznutzen (Singer et al. 2024). ' +
+             'Brechen dir die Wiederholungen von Satz zu Satz weg, stell die Pause für diese Übung länger.'
+    };
   }
-  function pauseFuer(ex) { return pauseInfo(ex).sec; }
+  function pauseFuer(ex, delta) { return pauseInfo(ex, delta).sec; }
   function repBereich(ex) { const k = info(ex); return [k.repMin, k.repMax]; }
 
   /* ======================================================================
@@ -634,6 +663,12 @@ window.KraftlogCoach = (function () {
       };
     }
 
+    /* `grobPct` an den beiden Ergebnissen des Zweigs „kein tragfähiger Schritt":
+       Die Reserve ist nachgewiesen, aber der kleinste Schritt des Rasters wäre
+       mehr als 10 % der Last. Der Wert sagt, wie viel Prozent es wären. Nur
+       hier fragt der Neele-Modus einmal je Übung, ob 1-kg-Schritte möglich
+       sind — bei schweren Übungen (Beinpresse, Kniebeuge) passt der normale
+       Schritt, dort wird nie gefragt. */
     if (nachweis) {
       const s = schritt(ex, topKg);
       if (s == null) {
@@ -653,7 +688,7 @@ window.KraftlogCoach = (function () {
           const neuReps2 = clamp(erwartet2, 3, ziel);
           const pct2 = Math.round(raster / topKg * 100);
           return {
-            typ: 'plus', kg: neuKg2, reps: neuReps2,
+            typ: 'plus', kg: neuKg2, reps: neuReps2, grobPct: pct2,
             text: '+' + fmtKgLokal(raster) + ' kg → ' + fmtKgLokal(neuKg2) + ' kg × ' + neuReps2 + ' Wdh.',
             grund: 'Der Sprung ist mit ' + pct2 + ' % groß, aber du bist mit ' + topReps +
                    ' Wdh. bereits ' + (topReps - ziel) + ' über dem Zielband ' + boden + '–' + ziel +
@@ -671,7 +706,7 @@ window.KraftlogCoach = (function () {
 
         const naechstes = Math.min(topReps + 1, noetig, deckel);
         return {
-          typ: 'wdh', kg: topKg, reps: naechstes,
+          typ: 'wdh', kg: topKg, reps: naechstes, grobPct: Math.round(raster / topKg * 100),
           text: fmtKgLokal(topKg) + ' kg × ' + naechstes + ' Wdh. anpeilen',
           grund: 'Du hast Reserve, aber der kleinste verfügbare Gewichtssprung wäre ' + fmtKgLokal(raster) + ' kg auf ' +
                  fmtKgLokal(topKg) + ' kg — also rund ' + Math.round(raster / topKg * 100) + ' %. Das ist kein Steigerungsschritt, ' +
@@ -1761,6 +1796,8 @@ window.KraftlogCoach = (function () {
   return {
     kategorie, info, pauseFuer, pauseInfo, PAUSEN, PAUSE_MIN, repBereich,
     inkrement, empfehlung, QUELLEN, VOLUMEN,
+    /* Neele-Modus */
+    NEELE_PAUSE_DELTA, PAUSE_BODEN, RASTER_FEIN, rasterFuer, schritt,
     /* Wochenvolumen */
     INDIREKT_ANTEIL, SATZ_SESSION_MAX, mitMuskeln, ermuedungsGruppen, volumenZaehlen, volumenStufe, wochenCheck,
     /* Satzvorgabe */

@@ -125,6 +125,33 @@
   --shadow-lg: 0 2px 8px rgba(0,0,0,0.4), 0 16px 48px rgba(0,0,0,0.55);
 }
 
+/* Neele-Design (ab v46): hell, Pink und Weiß. applyTheme() setzt im Neele-Modus
+   data-theme="hell" (schließt alle Dunkel-Regeln aus) und zusätzlich data-neele.
+   Die Markenrolle heißt weiter --blue*, trägt hier aber Pink — so folgt jede
+   Stelle der App ohne eigene Regel. Kontraste nach WCAG 2.1 nachgerechnet:
+   Text 14,9:1, Zweittext >= 5,4:1, Pink-Text (--blue-ink) >= 4,7:1 auf Fond,
+   Karte, Karte-2 und der weichen Pinkfläche, Weiß auf --blue-solid 5,5:1,
+   Pink-Füllung >= 3,1:1 gegen jede Fläche. --green-ink und --red-ink sind eine
+   Stufe dunkler als im hellen Design, weil Karte-2 hier dunkler ist als dort.
+   test-neele.js rechnet die Werte bei jedem Lauf aus dieser Datei nach. */
+:root[data-neele] {
+  --bg: #fdf2f7;
+  --bg-elev: rgba(255,246,250,0.84);
+  --card: #ffffff;
+  --card-2: #fae3ed;
+  --text: #2b1a23;
+  --text-2: #6e5663;
+  --sep: rgba(120,40,80,0.22);
+  --grid: rgba(120,40,80,0.12);
+  --blue: #e83e8c;
+  --blue-soft: rgba(232,62,140,0.12);
+  --blue-ink: #b4145f;
+  --blue-solid: #c8186a;
+  --green-ink: #186a2b;
+  --red-ink: #b3180f;
+  --shadow-lg: 0 2px 8px rgba(120,30,70,0.08), 0 16px 48px rgba(120,30,70,0.16);
+}
+
 /* Weniger Bewegung: kein Ersatzlos-Aus, sondern kürzer und ohne Versatz.
    Zustandswechsel bleiben sichtbar, nur die Wege verschwinden. */
 @media (prefers-reduced-motion: reduce) {
@@ -143,18 +170,30 @@
     :root:not([data-theme="hell"]):not([data-theme="light"]) { --bg-elev: #1c1c1e; }
   }
   :root[data-theme="dunkel"], :root[data-theme="dark"] { --bg-elev: #1c1c1e; }
+  :root[data-neele] { --bg-elev: #fff6fa; }
 }
 
 /* ---------- Basis ---------- */
 * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
 button { -webkit-user-select: none; user-select: none; }
-html { height: 100%; }
+/* App-Hülle (ab v46): Das DOKUMENT scrollt nie. html, body und #app sind genau
+   einen Bildschirm hoch, gescrollt wird nur IN #view. Die Leisten unten sind
+   deshalb nicht mehr `position: fixed`, sondern liegen absolut in der
+   unbeweglichen Hülle.
+   Grund: iOS löst fixe Elemente in installierten Web-Apps nach einem Kaltstart
+   oder längerer Zeit im Hintergrund vom Viewport — die Pausen-Leiste blieb dann
+   beim Scrollen im Inhalt hängen. Ohne scrollendes Dokument gibt es nichts mehr,
+   wovon sie sich lösen könnte. */
+html { height: 100%; overflow: hidden; overscroll-behavior: none; }
 body {
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
   background: var(--bg);
   color: var(--text);
   -webkit-font-smoothing: antialiased;
-  min-height: 100%;
+  position: relative;             /* Bezug für den Rücksprung-Knopf */
+  height: 100%;
+  overflow: hidden;
+  overscroll-behavior: none;
   font-size: 17px;
   line-height: 1.45;              /* Fließtext bekommt Durchschuss; Titel setzen ihren eigenen */
   letter-spacing: -0.2px;
@@ -166,12 +205,35 @@ svg { display: block; }
 /* Sichtbarer Fokus für Tastatur/Schalterbedienung — Zeigerbedienung sieht ihn nie. */
 :focus-visible { outline: 2px solid var(--blue-ink); outline-offset: 2px; border-radius: var(--r-sm); }
 
-#app { max-width: 560px; margin: 0 auto; min-height: 100vh; }
+#app { position: relative; height: 100%; overflow: hidden; }
+/* Neele-Design: Die iOS-Statusleiste schreibt in der installierten App immer weiß
+   (black-translucent). Auf dem hellen Fond wären Uhrzeit und Akku unsichtbar —
+   deshalb liegt hinter der Statusleiste ein fester Streifen in der Knopffarbe
+   (Weiß darauf 5,5:1). Ohne Notch ist --safe-top 0 und der Streifen weg. */
+:root[data-neele] #app::before {
+  content: ''; position: absolute; top: 0; left: 0; right: 0; z-index: 35;
+  height: var(--safe-top); background: var(--blue-solid); pointer-events: none;
+}
 
 /* ---------- View-Container ---------- */
+/* Der einzige Scroller der App. Er ist so breit wie das Fenster (Mausrad und
+   Rollbalken funktionieren auch neben der Spalte); die 560-px-Spalte entsteht
+   über den Innenabstand. Unten bleibt Platz für Tab-Bar und Pausen-Leiste,
+   bei offener Tastatur (--kb aus viewportSync) zusätzlich deren Höhe — sonst
+   ließe sich das unterste Eingabefeld nicht über die Tastatur schieben. */
 #view {
-  padding: calc(18px + var(--safe-top)) var(--sp-4) calc(150px + env(safe-area-inset-bottom));
+  height: 100%;
+  overflow-x: hidden; overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable both-edges;   /* klassischer Rollbalken am Schreibtisch: Spalte bleibt mittig */
+  padding: 0 max(var(--sp-4), calc(50% - 280px + var(--sp-4))) calc(150px + env(safe-area-inset-bottom) + var(--kb, 0px));
 }
+/* Der Abstand nach oben ist ein Block im Inhalt und KEIN Innenabstand des
+   Scrollers: Klebende Elemente (.wo-header) richten sich am Inhaltsbereich des
+   Scrollers aus. Mit padding-top bliebe die Kopfzeile des Trainings um genau
+   diesen Abstand unter der Oberkante hängen. */
+#view::before { content: ''; display: block; height: calc(18px + var(--safe-top)); }
 /* Tab-Wechsel: der Inhalt kommt zurückhaltend herein statt zu springen.
    Bewusst ohne Richtung — bei dieser Frequenz wäre mehr Bewegung Bremse. */
 #view.enter { animation: view-in var(--dur-2) var(--ease-out) both; }
@@ -189,7 +251,7 @@ svg { display: block; }
 
 /* ---------- Tab-Bar ---------- */
 #tabbar {
-  position: fixed; bottom: 0; left: 0; right: 0; z-index: 40;
+  position: absolute; bottom: 0; left: 0; right: 0; z-index: 40;
   max-width: 560px; margin: 0 auto;
   display: flex;
   background: var(--bg-elev);
@@ -210,6 +272,24 @@ svg { display: block; }
 }
 .tab .t-label { font-size: 11px; font-weight: 600; line-height: 1.2; }
 .tab.active { color: var(--blue); }
+/* Die Pink-Füllung reicht für 11-px-Text nicht (3,5:1) — der aktive Tab nimmt die Textvariante. */
+:root[data-neele] .tab.active { color: var(--blue-ink); }
+/* Neele-Design, Lesbarkeit: Wo das Grunddesign Text über die Deckkraft
+   zurücknimmt, fällt er auf den hellen Pinkflächen unter 4,5:1 (gemessen
+   2,5–4,3:1). Hier bleibt die Abstufung, aber über der Schwelle:
+   Planzeile im Chip 5,6:1, Stepper in erledigten Zeilen 4,7:1, Dauer im
+   Pausenknopf 5,3:1, Wert im Pausenrad-Knopf 5,5:1, Pfeil 4,1:1 (Zeichen,
+   kein Lesetext), Platzhalter 5,4:1. */
+:root[data-neele] .prog-chip-2 .prog-plan,
+:root[data-neele] .timer-idle-dauer,
+:root[data-neele] .rad-wert,
+:root[data-neele] .wu-wahl-btn small { opacity: 1; }
+:root[data-neele] .set-row.done .step-btn { opacity: 0.9; }
+:root[data-neele] .chev { opacity: 0.8; }
+:root[data-neele] .num-input::placeholder { opacity: 1; }
+/* Schalter in der Markenfarbe statt im iOS-Grün. Erledigt-Haken und „Fertig"
+   bleiben grün: Das ist dort die Bedeutung, nicht die Dekoration. */
+:root[data-neele] .switch input:checked + .knob { background: var(--blue); }
 .tab.active svg.t-icon { transform: scale(1.06); }
 .tab:active svg.t-icon { transform: scale(0.9); transition-duration: var(--dur-1); }
 .tab-start .start-circle {
@@ -456,6 +536,11 @@ button.prog-chip:active { transform: scale(0.96); }
    ist und niemand ein zweites Mal tippt, um sicherzugehen. */
 .prog-chip.steht .prog-plan::before { content: '✓ '; }
 .prog-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin: 0 0 var(--sp-2); }
+/* Neele-Modus: Frage nach dem 1-kg-Schritt, direkt unter dem Vorschlag. */
+.schritt-frage { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-3); flex-wrap: wrap; margin: 0 0 var(--sp-3); padding: var(--sp-2) var(--sp-3); border-radius: var(--r-md); background: var(--card-2); }
+.schritt-frage-text { font-size: 14px; font-weight: 600; letter-spacing: -0.1px; line-height: 1.35; flex: 1 1 160px; }
+.schritt-frage-knoepfe { display: flex; gap: var(--sp-2); }
+.schritt-frage-knoepfe .btn { min-width: 64px; }
 
 /* Satzzeile — das dichteste und meistberührte Element der App.
    Jede Fläche darin erfüllt jetzt 44 pt in der Höhe; die Stepper sind so breit
@@ -560,11 +645,11 @@ button.prog-chip:active { transform: scale(0.96); }
 .sel-count { font-size: 14px; font-weight: 600; color: var(--text-2); letter-spacing: -0.1px; margin-right: auto; }
 
 /* ---------- Timer-Bar ---------- */
-/* Die Hülle ist nur der feste Anker: kein transform, kein Blur, keine Transition.
-   Genau diese Kombination auf einem fixen Element lässt iOS nach einem Kaltstart
-   die Leiste vom Viewport lösen — sie scrollt dann mit dem Inhalt. */
+/* Die Hülle ist nur der Anker: kein transform, kein Blur, keine Transition —
+   Bewegung und Optik trägt .timer-panel. Seit v46 liegt sie absolut in der
+   nicht scrollenden App-Hülle statt fix am Viewport (siehe „App-Hülle" oben). */
 #timer-bar {
-  position: fixed; bottom: calc(52px + env(safe-area-inset-bottom)); left: 0; right: 0; z-index: 39;
+  position: absolute; bottom: calc(52px + env(safe-area-inset-bottom)); left: 0; right: 0; z-index: 39;
   max-width: 560px; margin: 0 auto;
 }
 .timer-panel {
@@ -814,7 +899,7 @@ circle.chart-dot { stroke: var(--card); stroke-width: 2; }
 
 /* ---------- Rücksprung zum laufenden Training ---------- */
 #wo-ruecksprung {
-  position: fixed; right: var(--sp-3); z-index: 45;
+  position: absolute; right: var(--sp-3); z-index: 45;
   bottom: calc(64px + env(safe-area-inset-bottom));
   background: var(--blue-solid); color: #fff;
   font-weight: 700; font-size: 15px; letter-spacing: -0.1px;
@@ -1014,7 +1099,7 @@ circle.chart-dot { stroke: var(--card); stroke-width: 2; }
 .diag-text { display: block; font-size: 13px; color: var(--text-2); line-height: 1.4; margin-top: 2px; }
 
 @media (min-width: 561px) {
-  #view { padding-top: calc(28px + var(--safe-top)); }
+  #view::before { height: calc(28px + var(--safe-top)); }
 }
 
 /* ---------- Weniger Bewegung: die Wege streichen, die Zustände behalten ----------

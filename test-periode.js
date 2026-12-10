@@ -14,6 +14,8 @@ function hol(name, re) {
 }
 const teile = [
   hol('wochenStart',   /function wochenStart\(ts\) \{[\s\S]*?\n\}/),
+  hol('neeleAn',       /function neeleAn\(\) \{[\s\S]*?\n\}/),
+  hol('pauseDelta',    /function pauseDelta\(\) \{[\s\S]*?\n\}/),
   hol('periodFuer',    /function periodFuer\(exId\) \{[\s\S]*?\n\}/),
   hol('periodWoche',   /function periodWoche\(exId\) \{[\s\S]*?\n\}/),
   hol('restDefault',   /function restDefault\(exId\) \{[\s\S]*?\n\}/),
