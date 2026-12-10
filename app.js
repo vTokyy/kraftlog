@@ -164,6 +164,13 @@ function sanitizeState(s) {
   s.runs = s.runs.filter(r => r && r.distanzKm > 0 && r.dauerSec > 0 && typeof r.startedAt === 'number');
   const aw = s.activeWorkout;
   if (!aw || typeof aw !== 'object' || !Array.isArray(aw.exercises)) s.activeWorkout = null;
+  /* Ein Training, das vor v45 gestartet wurde, kennt `satzStart` noch nicht.
+     Ohne den eingefrorenen Bezug würde der Coach wieder von der aktuellen
+     Satzzahl aus rechnen (der Fehler „annehmen → gleich noch einer"). Also
+     beim ersten Laden einfrieren, was gerade in der Karte steht. */
+  else aw.exercises.forEach(w => {
+    if (w && Array.isArray(w.sets) && !(w.satzStart > 0)) w.satzStart = w.sets.filter(x => x && !x.warmup).length;
+  });
   return s;
 }
 function mergeState(parsed) {
@@ -640,19 +647,117 @@ function periodEinstellungHtml(ex) {
    der Woche schon bekommt, und die datierte Historie für die Periodisierung.
    Ohne das könnte er die Satzzahl nicht beurteilen — und genau das hat er
    vorher auch nicht getan. */
-function coachKontext(exId, wex) {
+function coachKontext(exId, wex, extra) {
   const ex = exById(exId);
   const vol = wochenplanVolumen();
-  return {
+  return Object.assign({
+    satzStart: (wex && wex.satzStart > 0) ? wex.satzStart : null,
     sessionSaetze: wex ? wex.sets.filter(x => !x.warmup).length : null,
-    wochenSaetze: vol[ex.mg] != null ? vol[ex.mg] : null,
+    /* direkte Wochensätze der Muskelgruppe laut Plan. Mitarbeit aus anderen
+       Übungen fließt bewusst NICHT ein — sie ist nur Anzeige im Wochenplan. */
+    wochenSaetze: vol[ex.mg] ? vol[ex.mg].direkt : null,
     einheiten: sessionsFor(exId).map(({ w, wex: we }) => ({ ts: w.startedAt, ws: workingSets(we) }))
-  };
+  }, extra || null);
+}
+
+/* Übungen mit laufendem Periodisierungsblock (= Kraftziel). Reha-Gruppen
+   zählen nicht: Dort hat der Reha-Modus Vorrang und der Block ruht ohnehin. */
+function kraftzielUebungen() {
+  if (S.settings.coach === false) return [];
+  const alle = allExercises();
+  return Object.keys(S.exerciseSettings || {})
+    .filter(id => periodFuer(id))
+    .map(id => alle.find(e => e.id === id))
+    .filter(ex => ex && !rehaExAktiv(ex));
+}
+/* Was ein laufender Block für die ÜBRIGEN Übungen bedeutet:
+   `sperre[mg]`  — kein Zusatzsatz, solange der Block läuft. Die Erholung
+                   gehört der Hauptübung, sonst frisst das Zubehör den Block.
+   `deload[mg]`  — der Block steht in seiner Entlastungswoche: Auch das Zubehör
+                   derselben Muskelgruppen nimmt einen Satz heraus. */
+function blockLage() {
+  const sperre = {}, deload = {};
+  kraftzielUebungen().forEach(ex => {
+    const pw = periodWoche(ex.id);
+    Coach.ermuedungsGruppen(ex).forEach(mg => { if (!sperre[mg]) sperre[mg] = ex; });
+    if (pw && pw.woche === Coach.PERIOD_WOCHEN) {
+      [ex.mg].concat(Coach.mitMuskeln(ex)).forEach(mg => { if (!deload[mg]) deload[mg] = ex; });
+    }
+  });
+  return { sperre, deload };
+}
+/* Muskelgruppen, in denen in den letzten sieben Tagen schon eine Übung mehr
+   Arbeitssätze hatte als in ihrer Einheit davor. Dort kommt diese Woche kein
+   weiterer Zusatzsatz — egal, ob der erste vom Coach kam oder von Hand. */
+function plusJuengst() {
+  const out = {};
+  const ab = Date.now() - 7 * TAG_MS;
+  S.workouts.forEach(w => {
+    if (w.startedAt < ab) return;
+    w.exercises.forEach(wex => {
+      const n = workingSets(wex).length;
+      if (!n) return;
+      const sess = sessionsFor(wex.exId);
+      const i = sess.findIndex(x => x.w === w);
+      if (i > 0 && n > workingSets(sess[i - 1].wex).length) out[exById(wex.exId).mg] = true;
+    });
+  });
+  return out;
+}
+/* Der Coach für das GANZE laufende Training, eine Empfehlung je Übung.
+   Zusatzsätze sind ein Kontingent des Trainings, nicht der einzelnen Übung:
+   höchstens einer je Muskelgruppe und Coach.PLUS_MAX_TRAINING insgesamt,
+   vergeben in Trainingsreihenfolge. Deshalb kann die einzelne Karte nicht für
+   sich entscheiden — sie wüsste nicht, was die Karten vor ihr schon bekommen
+   haben. Die Vergabe hängt nur an Historie, Plan und Reihenfolge, nicht an den
+   Eingaben in den Karten: Annehmen eines Vorschlags ändert sie nicht. */
+function coachPlan() {
+  const aw = S.activeWorkout;
+  if (!aw) return [];
+  const lage = blockLage();
+  const juengst = plusJuengst();
+  let gesamt = 0;
+  const jeMg = {};
+  return aw.exercises.map(wex => {
+    const ex = exById(wex.exId);
+    const extra = {};
+    const block = lage.sperre[ex.mg];
+    if (block && block.id !== ex.id) {
+      extra.plusSperre = 'Für ' + block.name + ' läuft ein Kraftblock. Solange er läuft, bekommt ' + ex.mg +
+        ' keinen Zusatzsatz: Die Erholung gehört der Hauptübung.';
+      const dl = lage.deload[ex.mg];
+      if (dl && dl.id !== ex.id) extra.blockDeload = 'Entlastungswoche im Block von ' + dl.name + '.';
+    } else if (juengst[ex.mg]) {
+      extra.plusSperre = ex.mg + ' hat in den letzten sieben Tagen schon einen Satz dazubekommen. Mehr als einen Zusatzsatz ' +
+        'je Muskelgruppe und Woche gibt es nicht — sonst wird aus einer Stellschraube eine Rampe.';
+    }
+    let r = progressionFor(wex.exId, wex.repMin, wex.repMax, wex, extra);
+    if (r.satzPlus) {
+      let sperre = null;
+      if (jeMg[ex.mg]) {
+        sperre = 'In diesem Training hat ' + ex.mg + ' schon einen Zusatzsatz bekommen. Mehr als einer je Muskelgruppe und Training kommt nicht dazu.';
+      } else if (gesamt >= Coach.PLUS_MAX_TRAINING) {
+        sperre = 'In diesem Training sind schon ' + Coach.PLUS_MAX_TRAINING + ' Zusatzsätze vergeben. Mehr kommt in einer Einheit nicht dazu.';
+      }
+      if (sperre) r = progressionFor(wex.exId, wex.repMin, wex.repMax, wex, Object.assign({}, extra, { plusSperre: sperre }));
+      else { gesamt++; jeMg[ex.mg] = true; }
+    }
+    return r;
+  });
+}
+/* Stehen die Vorgaben des Coaches schon in der Karte? Dann zeigt der Chip einen
+   Haken — „übernommen" soll man sehen, nicht raten. Abgehakte Sätze zählen als
+   erledigt, egal mit welchen Werten. */
+function planSteht(wex, prog) {
+  if (!prog || !prog.plan || !prog.plan.length) return false;
+  const arbeit = wex.sets.filter(s => !s.warmup);
+  if (arbeit.length < prog.plan.length) return false;
+  return prog.plan.every((p, i) => arbeit[i].done === true || (arbeit[i].kg === p.kg && arbeit[i].reps === p.reps));
 }
 function repRangeText(repMin, repMax) {
   return (repMin === repMax) ? (repMin + ' Wdh.') : (repMin + '–' + repMax + ' Wdh.');
 }
-function progressionFor(exId, repMin, repMax, wex) {
+function progressionFor(exId, repMin, repMax, wex, extra) {
   const ex = exById(exId);
   /* Zeit-/Strecken-Übungen (Plank, Farmer's Walk …): Wdh.-Feld enthält Sekunden/Meter —
      die Wiederholungs-Logik würde Unsinn empfehlen. */
@@ -667,7 +772,7 @@ function progressionFor(exId, repMin, repMax, wex) {
   repMin = repMin || (coachAn ? k.repMin : 8);
   repMax = repMax || (coachAn ? k.repMax : 12);
   const sess = sessionsFor(exId);
-  const ktx = coachKontext(exId, wex);
+  const ktx = coachKontext(exId, wex, extra);
   /* Rangfolge der drei Regelwerke, und sie ist begründet:
      Reha  > Periodisierung > reaktiver Coach.
      Der Reha-Modus schützt Gewebe und darf deshalb von nichts überstimmt werden.
@@ -1428,10 +1533,11 @@ function gokuSpruchHome() {
     ]);
   }
   const wp = wochenplanStatus();
-  const zuWenig = wp.zugewiesen ? wp.zeilen.find(z => z.status === 'wenig') : null;
+  const zuWenig = wp.zugewiesen ? wp.zeilen.find(z => z.status === 'wenig' && !z.reha) : null;
   if (zuWenig) {
+    const fehlt = Math.ceil(zuWenig.diff);
     return 'Dein Wochenplan ist fast perfekt — nur bei ' + zuWenig.mg + ' ist noch Luft: ' +
-      zuWenig.diff + (zuWenig.diff === 1 ? ' Satz' : ' Sätze') + ' mehr pro Woche, dann passt es!';
+      fehlt + (fehlt === 1 ? ' Satz' : ' Sätze') + ' mehr pro Woche, dann passt es!';
   }
   if (tageSeit != null && tageSeit >= 4) {
     return gokuWahl([
@@ -1545,70 +1651,101 @@ function renderStart() {
 function saetzeVon(tpl) {
   return tpl.exercises.reduce((a, it) => a + it.sets.filter(s => !s.warmup).length, 0);
 }
-function wochenplanVolumen() {
-  const vol = {};
+/* Der Wochenplan als Liste von Trainingstagen — die gemeinsame Quelle für
+   Volumen-Zählung, Coach-Check und die Zusammensetzungs-Ansicht. */
+function wochenplanTage() {
+  const out = [];
   for (const tag of WP_TAGE) {
     const tpl = S.templates.find(t => t.id === S.wochenplan[tag]);
     if (!tpl) continue;
-    tpl.exercises.forEach(it => {
-      const mg = exById(it.exId).mg;
-      vol[mg] = (vol[mg] || 0) + it.sets.filter(s => !s.warmup).length;
+    out.push({
+      tag, label: WP_LABEL[tag], plan: tpl.name,
+      uebungen: tpl.exercises.map(it => ({ ex: exById(it.exId), saetze: it.sets.filter(s => !s.warmup).length }))
     });
   }
-  return vol;
+  return out;
+}
+/* Wochensätze je Muskelgruppe: { direkt, indirekt, gezaehlt }. Gerechnet wird
+   überall mit `direkt`; `indirekt` und `gezaehlt` (direkt + halbe indirekte)
+   sind nur die Zusatzanzeige in der Wochenübersicht. */
+function wochenplanVolumen() {
+  const eintraege = [];
+  wochenplanTage().forEach(t => t.uebungen.forEach(u => eintraege.push(u)));
+  return Coach.volumenZaehlen(eintraege);
+}
+/* Der Coach-Check für den Wochenplan. Liest nur — Pläne ändert er nie. */
+function wochenplanCheck() {
+  return Coach.wochenCheck(wochenplanTage(), {
+    geschuetzt: rehaAktiveGruppen(),
+    kraft: kraftzielUebungen().map(ex => ({ ex }))
+  });
 }
 function wochenplanStatus() {
-  const vol = wochenplanVolumen();
+  const check = wochenplanCheck();
+  const vol = check.volumen;
   const zugewiesen = WP_TAGE.some(t => S.templates.some(x => x.id === S.wochenplan[t]));
   const zeilen = MGS.map(mg => {
-    const z = Coach.VOLUMEN[mg] || { min: 0, max: 99, hinweis: '' };
-    const ist = vol[mg] || 0;
-    let status = 'ok', diff = 0;
-    if (z.min > 0 && ist < z.min) { status = 'wenig'; diff = z.min - ist; }
-    else if (ist > z.max) { status = 'viel'; diff = ist - z.max; }
-    return { mg, ist, z, status, diff };
+    const z = Coach.VOLUMEN[mg] || { min: 0, ziel: 10, max: 18, hinweis: '' };
+    const v = vol[mg] || { direkt: 0, indirekt: 0, gezaehlt: 0 };
+    const stufe = Coach.volumenStufe(mg, v.direkt);
+    const status = stufe === 'wenig' ? 'wenig' : (stufe === 'viel' ? 'viel' : 'ok');
+    const diff = status === 'wenig' ? z.min - v.direkt : (status === 'viel' ? v.direkt - z.max : 0);
+    return { mg, ist: v.direkt, v, z, stufe, status, diff, reha: !!rehaFuer(mg) };
   });
-  return { zugewiesen, zeilen, warnungen: zugewiesen ? zeilen.filter(x => x.status !== 'ok').length : 0 };
-}
-function wpHinweis(mg, status) {
-  let best = null, bestN = -1, bestTag = null;
-  for (const tag of WP_TAGE) {
-    const tpl = S.templates.find(t => t.id === S.wochenplan[tag]);
-    if (!tpl) continue;
-    const n = tpl.exercises.reduce((a, it) => a + (exById(it.exId).mg === mg ? it.sets.filter(s => !s.warmup).length : 0), 0);
-    if (n > bestN) { bestN = n; best = tpl; bestTag = tag; }
-  }
-  if (!best) return '';
-  if (status === 'wenig') {
-    return bestN > 0
-      ? ' — z. B. in „' + esc(best.name) + '" (' + WP_LABEL[bestTag] + ') ergänzen'
-      : ' — z. B. in „' + esc(best.name) + '" (' + WP_LABEL[bestTag] + ') eine Übung dafür aufnehmen';
-  }
-  return bestN > 0 ? ' — z. B. in „' + esc(best.name) + '" (' + WP_LABEL[bestTag] + ') reduzieren' : '';
+  return { zugewiesen, zeilen, check, warnungen: zugewiesen ? check.punkte.length : 0 };
 }
 function volZeile(z) {
-  const skala = z.z.max * 1.35;
-  const fuellung = Math.min(100, z.ist / skala * 100);
-  const zoneL = z.z.min / skala * 100;
-  const zoneB = (z.z.max - z.z.min) / skala * 100;
+  /* Die Skala reicht so weit, dass auch die Zahl mit Mitarbeit noch auf den
+     Balken passt — sonst wäre der helle Aufsatz genau dann abgeschnitten, wenn
+     er am meisten sagt. */
+  const skala = Math.max(z.z.max * 1.35, z.v.gezaehlt * 1.08);
+  const pct = n => Math.min(100, n / skala * 100).toFixed(1);
   const cls = z.status === 'ok' ? 's-ok' : (z.status === 'wenig' ? 's-wenig' : 's-viel');
+  const reha = z.reha ? ' Im Reha-Modus steuert die Reha-Stufe das Volumen.' : '';
   let statusHtml;
-  if (z.status === 'wenig') {
-    statusHtml = '<div class="vol-status st-wenig">Zu wenig: +' + z.diff + ' ' + (z.diff === 1 ? 'Satz' : 'Sätze') + ' bis zum Optimum' + wpHinweis(z.mg, 'wenig') + '</div>';
-  } else if (z.status === 'viel') {
-    statusHtml = '<div class="vol-status st-viel">Zu viel: ' + z.diff + ' ' + (z.diff === 1 ? 'Satz' : 'Sätze') + ' über dem sinnvollen Maximum (Übertrainings-Risiko)' + wpHinweis(z.mg, 'viel') + '</div>';
-  } else if (z.ist === 0 && z.z.min === 0) {
+  if (z.stufe === 'wenig') {
+    statusHtml = '<div class="vol-status st-wenig">Unter der Mindestdosis von ' + z.z.min + ': Es ' + (z.diff === 1 ? 'fehlt 1 Satz' : 'fehlen ' + z.diff + ' Sätze') + '.' + reha + '</div>';
+  } else if (z.stufe === 'viel') {
+    statusHtml = '<div class="vol-status st-viel">' + z.diff + ' über dem Bereich. Hier kosten Sätze viel Erholung und bringen wenig.' + reha + '</div>';
+  } else if (z.stufe === 'optional') {
     statusHtml = '<div class="vol-status vol-status-off">Optional — nicht im Plan</div>';
+  } else if (z.stufe === 'solide') {
+    statusHtml = '<div class="vol-status st-ok">Solide. Mehr bringt hier nur noch wenig.</div>';
   } else {
-    statusHtml = '<div class="vol-status st-ok">Im optimalen Bereich</div>';
+    statusHtml = '<div class="vol-status st-ok">Effizienter Bereich: Jeder Satz zahlt sich gut aus.</div>';
   }
+  /* Mitarbeit aus anderen Übungen: nur Anzeige. Der helle Aufsatz am Balken
+     und die Zeile darunter zeigen, wo die Gruppe läge, wenn man jeden
+     indirekten Satz halb mitzählt. Der Coach rechnet damit nicht. */
+  const mit = z.v.indirekt > 0;
+  const mitHtml = mit
+    ? '<div class="vol-mit"><span class="vol-mit-punkt" aria-hidden="true"></span><span>mit Mitarbeit <b>' + fmtKg(z.v.gezaehlt) + '</b> · ' +
+      z.v.indirekt + ' ' + (z.v.indirekt === 1 ? 'Satz' : 'Sätze') + ' aus anderen Übungen, halb gezählt</span></div>'
+    : '';
   return '<div class="vol-row"><div class="vol-kopf"><span class="vol-mg">' + esc(z.mg) + '</span>' +
     '<span class="vol-ist ' + (z.status === 'ok' ? '' : cls === 's-wenig' ? 'st-wenig' : 'st-viel') + '">' + z.ist + '</span>' +
     '<span class="vol-ziel">/ ' + (z.z.min > 0 ? z.z.min + '–' + z.z.max : 'bis ' + z.z.max) + ' Sätze</span></div>' +
-    '<div class="vol-bar"><div class="vol-zone" style="left:' + zoneL.toFixed(1) + '%;width:' + zoneB.toFixed(1) + '%"></div>' +
-    '<div class="vol-fill ' + cls + '" style="width:' + fuellung.toFixed(1) + '%"></div></div>' +
-    statusHtml +
+    '<div class="vol-bar"><div class="vol-zone" style="left:' + pct(z.z.min) + '%;width:' + pct(z.z.max - z.z.min) + '%"></div>' +
+    (mit ? '<div class="vol-fill vol-fill-mit" style="width:' + pct(z.v.gezaehlt) + '%"></div>' : '') +
+    '<div class="vol-fill ' + cls + '" style="width:' + pct(z.ist) + '%"></div>' +
+    '<div class="vol-marke" style="left:' + pct(z.z.ziel) + '%"></div></div>' +
+    statusHtml + mitHtml +
     '<button class="linklike linklike-sm linklike-block" data-action="wp-detail" data-mg="' + esc(z.mg) + '">Zusammensetzung anzeigen</button></div>';
+}
+/* Ein Punkt des Coach-Checks als Karte: was, wo genau, warum. */
+const CHECK_TAG = {
+  viel:    ['Sätze streichen', 'tag-orange'],
+  einheit: ['Verteilen', 'tag-orange'],
+  wenig:   ['Ergänzen', 'tag-lauf'],
+  kraft:   ['Kraftziel', 'tag-lauf']
+};
+function checkKarte(p) {
+  const t = CHECK_TAG[p.art] || ['Hinweis', ''];
+  return '<div class="card check-karte">' +
+    '<div class="check-kopf"><span class="tag ' + t[1] + '">' + t[0] + '</span></div>' +
+    '<div class="li-title li-title-sm">' + esc(p.titel) + '</div>' +
+    (p.zeilen || []).map(z => '<div class="diff-zeile"><span class="diff-punkt" aria-hidden="true"></span><span>' + esc(z) + '</span></div>').join('') +
+    '<div class="li-sub li-sub-wrap check-text">' + esc(p.text) + '</div></div>';
 }
 function renderWochenplan() {
   let h = '<button class="back-btn" data-action="train-home">‹ Training</button><h1 class="view-title">Wochenplan</h1>' +
@@ -1623,13 +1760,31 @@ function renderWochenplan() {
       (tpl ? '<span class="tag">' + saetzeVon(tpl) + ' Sätze</span>' : '') + '<span class="chev">›</span></button>';
   }
   const st = wochenplanStatus();
-  h += '<div class="section-title" style="display:flex;align-items:baseline;gap:10px">Volumen-Analyse (Sätze/Woche) ' +
-    '<button class="linklike linklike-sm" data-action="wp-info">Wie wird gerechnet?</button></div>';
   if (!st.zugewiesen) {
-    h += '<div class="card"><div class="li-sub li-sub-wrap">Weise mindestens einem Tag einen Plan zu — dann prüfe ich dein Wochenvolumen pro Muskelgruppe gegen die optimalen Bereiche und warne bei zu wenig oder zu viel.</div></div>';
-  } else {
-    st.zeilen.forEach(z => { h += volZeile(z); });
+    h += '<div class="section-title">Coach-Check</div>' +
+      '<div class="card"><div class="li-sub li-sub-wrap">Weise mindestens einem Tag einen Plan zu — dann prüfe ich dein Wochenvolumen pro Muskelgruppe und sage dir konkret, wo Sätze wegkönnen oder fehlen.</div></div>';
+    return h;
   }
+  /* Erst die Ansage, dann die Zahlen: Wer nur wissen will, was zu tun ist,
+     muss die Balken darunter nicht lesen. */
+  h += '<div class="section-title">Coach-Check</div>';
+  if (st.check.punkte.length) {
+    st.check.punkte.forEach(p => { h += checkKarte(p); });
+  } else {
+    h += '<div class="card"><div class="li-sub li-sub-wrap">Passt. Keine Muskelgruppe liegt über ihrem Bereich oder unter der Mindestdosis, und keine Einheit überlädt eine Muskelgruppe.</div></div>';
+  }
+  const zuAuff = zuordnungPruefen().filter(z => z.auffaellig || z.unklar).length;
+  if (S.customExercises.length) {
+    h += '<button class="li-item" data-action="zu-pruefen"><div class="li-main"><div class="li-title li-title-sm">Zuordnung der eigenen Übungen prüfen</div>' +
+      '<div class="li-sub li-sub-wrap">' + (zuAuff
+        ? zuAuff + (zuAuff === 1 ? ' Übung fällt' : ' Übungen fallen') + ' auf. Eine falsche Muskelgruppe verfälscht die Zahlen unten.'
+        : S.customExercises.length + ' eigene Übungen, keine fällt auf.') + '</div></div>' +
+      (zuAuff ? '<span class="tag tag-orange">' + zuAuff + '</span>' : '') + '<span class="chev">›</span></button>';
+  }
+  h += '<div class="mini-note">Der Check schlägt nur vor. Deine Pläne ändert er nie selbst — umsetzen kannst du es im Plan-Editor.</div>' +
+    '<div class="section-title" style="display:flex;align-items:baseline;gap:10px">Volumen je Muskelgruppe ' +
+    '<button class="linklike linklike-sm" data-action="wp-info">Wie wird gerechnet?</button></div>';
+  st.zeilen.forEach(z => { h += volZeile(z); });
   return h;
 }
 
@@ -1650,7 +1805,8 @@ function renderActiveWorkout() {
   /* Der Auswahlmodus hängt an einem Index. Verschwindet die Übung unter ihm
      (ersetzt, entfernt, Training neu aufgebaut), fällt er zurück auf normal. */
   if (satzAuswahl && !aw.exercises[satzAuswahl.xi]) satzAuswahl = null;
-  aw.exercises.forEach((wex, xi) => { h += renderExCard(wex, xi); });
+  const progs = coachPlan();
+  aw.exercises.forEach((wex, xi) => { h += renderExCard(wex, xi, progs[xi]); });
   h += '<button class="btn btn-block btn-soft" data-action="wo-add-ex">+ Übung hinzufügen</button>';
   popSet = null;   // die Haken-Quittung gilt genau für diesen einen Aufbau
   return h;
@@ -1661,7 +1817,7 @@ function naechsterOffenerSatz(wex) {
   for (let i = 0; i < wex.sets.length; i++) if (wex.sets[i].done !== true) return i;
   return -1;
 }
-function renderExCard(wex, xi) {
+function renderExCard(wex, xi, progVorab) {
   const ex = exById(wex.exId);
   const naechst = naechsterOffenerSatz(wex);
   let h = '<div class="ex-card"><div class="ex-head">' + Icons.thumb(ex) +
@@ -1686,7 +1842,7 @@ function renderExCard(wex, xi) {
   } else {
     h += '<div class="lastmal">Erste Einheit mit dieser Übung — such dir ein Gewicht, mit dem du die Wiederholungen sauber schaffst.</div>';
   }
-  const prog = progressionFor(wex.exId, wex.repMin, wex.repMax, wex);
+  const prog = progVorab || progressionFor(wex.exId, wex.repMin, wex.repMax, wex);
   const warum = prog.grund ? '<button class="linklike linklike-sm" data-action="prog-warum" data-ex="' + xi + '">Warum?</button>' : '';
   if (prog.typ === 'neu') {
     h += '<div class="prog-row"><span class="prog-chip neutral">' + esc(prog.text) + '</span>' + warum + '</div>';
@@ -1699,7 +1855,8 @@ function renderExCard(wex, xi) {
        Die zweite Zeile ist der eigentliche Grund für den Umbau: „72,5 kg × 6"
        ließ offen, was in Satz 2 und 3 stehen soll. */
     h += '<div class="prog-row">' +
-      '<button class="prog-chip ' + cls + (prog.planText ? ' prog-chip-2' : '') + '" data-action="prog-apply" data-ex="' + xi + '">' +
+      '<button class="prog-chip ' + cls + (prog.planText ? ' prog-chip-2' : '') + (planSteht(wex, prog) ? ' steht' : '') +
+        '" data-action="prog-apply" data-ex="' + xi + '">' +
       '<span class="prog-kopf">' + esc(prog.text) + '</span>' +
       (prog.planText ? '<span class="prog-plan">' + esc(prog.planText) + '</span>' : '') +
       '</button>' + warum + '</div>';
@@ -1955,7 +2112,11 @@ function buildWoExercise(exId, tplSets, restSec) {
     exId,
     repMin: repWerte.length ? Math.min(...repWerte) : null,
     repMax: repWerte.length ? Math.max(...repWerte) : null,
-    restSec: restSec || null, notiz: null, sets
+    restSec: restSec || null, notiz: null, sets,
+    /* Satzzahl beim Start, eingefroren. Bezugsgröße für den Satz-Vorschlag des
+       Coaches — siehe Coach.satzZahl(): Hinge der Vorschlag an der aktuellen
+       Satzzahl, würde jedes Annehmen sofort den nächsten Zusatzsatz auslösen. */
+    satzStart: sets.filter(s => !s.warmup).length
   };
 }
 /* Entfernt Sätze aus einer Übung des laufenden Trainings und zieht den
@@ -2994,7 +3155,7 @@ function renderProfil() {
   const zone = (statMode === 'saetze' && statMg !== 'Alle' && Coach.VOLUMEN[statMg]) ? Coach.VOLUMEN[statMg] : null;
   h += '<div class="card chart-card"><div class="chart-head">' +
     '<div><h3>' + esc(statMg) + '</h3>' +
-    '<div class="chart-sub">' + (zone ? 'Ziel ' + zone.min + '–' + zone.max + ' Sätze/Woche' : 'letzter Balken: laufende Woche') + '</div></div>' +
+    '<div class="chart-sub">' + (zone ? 'Sätze/Woche · effizient bis ' + zone.ziel + ', Obergrenze ' + zone.max : 'letzter Balken: laufende Woche') + '</div></div>' +
     '<div class="seg"><button class="' + (statMode === 'saetze' ? 'active' : '') + '" data-action="stat-mode" data-mode="saetze">Sätze</button>' +
     '<button class="' + (statMode === 'tonnage' ? 'active' : '') + '" data-action="stat-mode" data-mode="tonnage">Tonnage</button></div></div>' +
     Charts.barChart({ bars, zone, yFmt: statMode === 'tonnage' ? fmtVol : undefined, leer: 'Noch keine Trainingsdaten' }) + '</div>';
@@ -3395,23 +3556,72 @@ function strongGuessMgEq(name) {
   else if (n.includes('(smith')) eq = 'Multipresse';
   else if (n.includes('(ez bar)')) eq = 'SZ-Stange';
   else if (n.includes('(bodyweight)') || n.includes('(weighted)') || n.includes('(assisted)')) eq = 'Körpergewicht';
-  let mg = 'Rücken';
-  if (/reverse fly|rear delt/.test(n)) mg = 'Schultern';
-  else if (/wallsit|wall sit/.test(n)) mg = 'Beine';
-  else if (/schienbein|tibialis/.test(n)) mg = 'Waden';
-  else if (/beinheben/.test(n)) mg = 'Bauch/Core';
-  else if (/brücke/.test(n)) mg = 'Gesäß';
-  else if (/dehnen|foam roll|mobilit|kreisen|pendeln|einbeinstand|eineinstand|hüftbeuger/.test(n)) mg = 'Beine';
-  else if (/curl/.test(n) && !/leg|wrist|reverse/.test(n)) mg = 'Bizeps';
-  else if (/tricep|skull|pushdown|extension/.test(n) && !/leg|back/.test(n)) mg = 'Trizeps';
-  else if (/bench|chest|fly|push up|dip/.test(n)) mg = 'Brust';
-  else if (/shoulder|overhead|lateral|delt|face pull|front raise|press/.test(n)) mg = 'Schultern';
-  else if (/calf/.test(n)) mg = 'Waden';
-  else if (/glute|hip thrust|bridge|abduct/.test(n)) mg = 'Gesäß';
-  else if (/squat|leg|lunge|adduct/.test(n)) mg = 'Beine';
-  else if (/crunch|plank|ab |twist|raise|sit up/.test(n)) mg = 'Bauch/Core';
-  else if (/wrist|forearm|farmer/.test(n)) mg = 'Unterarme';
-  return { mg, eq };
+  /* Reihenfolge = Vorrang: das Spezifische vor dem Allgemeinen. Sonst landet
+     „Calf Press (Leg Press)" über „press" bei Schultern, „Sulek Curl" über „curl"
+     bei Bizeps und „Leg Raise" über „leg" bei Beinen. Kein Treffer → Rücken
+     (bewusst sichtbar falsch statt still plausibel; im Übungen-Tab änderbar). */
+  const REGELN = [
+    ['Waden',      /calf|wade|tibialis|schienbein/],
+    ['Unterarme',  /wrist|forearm|unterarm|handgelenk|farmer|sulek|reverse curl|gripper|hand grip|griffkraft|dead hang/],
+    ['Bauch/Core', /crunch|plank|sit ?up|leg raise|knee raise|beinheben|ab wheel|rollout|russian twist|woodchop|pallof|dead ?bug|hollow|bauch|\bcore\b|\bab\b|\babs\b/],
+    ['Gesäß',      /glute|gesäß|hip thrust|bridge|brücke|abduct|abdukt|hip extension|cable kickback|glute kickback|donkey kick/],
+    ['Beine',      /squat|kniebeug|leg press|beinpresse|lunge|ausfall|split|step ?up|leg extension|beinstreck|leg curl|beinbeug|hamstring|adduct|addukt|romanian|rumän|\brdl\b|stiff leg|good morning|wall ?sit|hack|pendulum|sissy|nordic|dehnen|foam roll|mobilit|kreisen|pendeln|einbeinstand|eineinstand|hüftbeuger/],
+    ['Schultern',  /reverse fly|rear delt|face pull|lateral|seitheb|shoulder|schulter|overhead press|military|arnold|front raise|frontheb|upright row|\bdelt|y raise|landmine press/],
+    ['Rücken',     /back extension|hyperext|rückenstreck/],
+    ['Trizeps',    /tricep|trizeps|skull|pushdown|kickback|french press|jm press|close grip bench|bench press - close grip|enges bank|bench dip|extension/],
+    ['Bizeps',     /curl|bizeps|bicep/],
+    ['Brust',      /bench|bank|chest|brust|fly|flies|fliegend|pec|butterfly|crossover|push ?up|liegestütz|dip|floor press|incline|chest press/],
+    ['Rücken',     /row|rudern|pulldown|latzug|pull ?up|chin ?up|klimmz|deadlift|kreuzheb|pullover|überzug|shrug|rücken/]
+  ];
+  const treffer = REGELN.find(([, re]) => re.test(n));
+  const mg = treffer ? treffer[0] : 'Rücken';
+  /* `sicher` = eine Regel hat gegriffen. Der Import braucht immer eine Antwort
+     und nimmt den Fallback; die Zuordnungs-Prüfung will wissen, ob es einer war. */
+  return { mg, eq, sicher: !!treffer };
+}
+/* Eigene Übungen gegen ihren Namen geprüft. `auffaellig` = der Name legt eine
+   andere Muskelgruppe nahe als die gespeicherte; `unklar` = der Name sagt
+   nichts. Ein einmal bestätigtes „passt so" (`mgOk`) wird nicht wieder gemeldet.
+   Geändert wird hier nichts — das entscheidet der Mensch in der Liste. */
+function zuordnungPruefen() {
+  return S.customExercises.map(c => {
+    const rat = strongGuessMgEq(c.name);
+    return {
+      ex: c,
+      vorschlag: rat.sicher ? rat.mg : null,
+      auffaellig: rat.sicher && rat.mg !== c.mg && c.mgOk !== true,
+      unklar: !rat.sicher && c.mgOk !== true
+    };
+  });
+}
+function zuordnungSheet() {
+  const alle = zuordnungPruefen();
+  const zeile = (z, aktionen) => '<div class="zu-zeile"><button class="zu-name" data-action="cu-edit" data-id="' + esc(z.ex.id) + '">' +
+    '<span class="li-title li-title-sm">' + esc(z.ex.name) + '</span>' +
+    '<span class="li-sub">' + esc(z.ex.mg) + (z.ex.compound ? ' · Grundübung' : '') + '</span></button>' + (aktionen || '') + '</div>';
+  const auff = alle.filter(z => z.auffaellig);
+  const unklar = alle.filter(z => z.unklar);
+  const rest = alle.filter(z => !z.auffaellig && !z.unklar);
+  let h = '<div class="sheet-title">Zuordnung prüfen</div>' +
+    '<div class="sheet-sub">Die Muskelgruppe entscheidet, wohin die Sätze einer Übung im Wochenplan zählen. ' +
+    'Die ' + EXES.length + ' eingebauten Übungen sind geprüft. Hier stehen deine eigenen. Antippen öffnet die Bearbeitung.</div>';
+  if (!alle.length) h += '<div class="empty"><p>Du hast noch keine eigenen Übungen.</p></div>';
+  if (auff.length) {
+    h += '<div class="section-title">Name und Muskelgruppe passen nicht zusammen</div><div class="card zu-karte">' +
+      auff.map(z => zeile(z, '<div class="zu-aktionen">' +
+        '<button class="btn btn-small btn-primary" data-action="zu-setzen" data-id="' + esc(z.ex.id) + '" data-mg="' + esc(z.vorschlag) + '">Auf ' + esc(z.vorschlag) + ' ändern</button>' +
+        '<button class="btn btn-small" data-action="zu-passt" data-id="' + esc(z.ex.id) + '">Passt so</button></div>')).join('') + '</div>';
+  }
+  if (unklar.length) {
+    h += '<div class="section-title">Am Namen nicht erkennbar</div><div class="card zu-karte">' +
+      unklar.map(z => zeile(z, '<div class="zu-aktionen">' +
+        '<button class="btn btn-small" data-action="zu-passt" data-id="' + esc(z.ex.id) + '">' + esc(z.ex.mg) + ' stimmt</button></div>')).join('') + '</div>';
+  }
+  if (rest.length) {
+    h += '<div class="section-title">Unauffällig</div><div class="card zu-karte">' + rest.map(z => zeile(z)).join('') + '</div>';
+  }
+  h += '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>';
+  return h;
 }
 
 function parseStrongDauer(str) { // "1h 10m", "45m", "58s"
@@ -3956,28 +4166,54 @@ const ACTIONS = {
     closeSheet();
     render();
   },
+  'zu-pruefen': () => openSheet(zuordnungSheet()),
+  'zu-setzen': el => {
+    const c = S.customExercises.find(e => e.id === el.dataset.id);
+    if (!c || MGS.indexOf(el.dataset.mg) < 0) return;
+    c.mg = el.dataset.mg;
+    save();
+    render();
+    openSheet(zuordnungSheet());
+    showToast(c.name + ': jetzt ' + c.mg);
+  },
+  'zu-passt': el => {
+    const c = S.customExercises.find(e => e.id === el.dataset.id);
+    if (!c) return;
+    c.mgOk = true;
+    save();
+    render();
+    openSheet(zuordnungSheet());
+  },
   'wp-detail': el => {
     const mg = el.dataset.mg;
-    let inhalt = '', gesamt = 0;
-    for (const tag of WP_TAGE) {
-      const tpl = S.templates.find(t => t.id === S.wochenplan[tag]);
-      if (!tpl) continue;
-      const teile = tpl.exercises
-        .map(it => ({ ex: exById(it.exId), n: it.sets.filter(s => !s.warmup).length }))
-        .filter(x => x.ex.mg === mg && x.n > 0);
-      if (!teile.length) continue;
-      inhalt += '<div class="hist-ex-name">' + WP_LABEL[tag] + ' · ' + esc(tpl.name) + '</div>';
-      teile.forEach(x => {
-        inhalt += '<div class="hist-set"><span class="hs-main hs-main-flex">' + esc(x.ex.name) + '</span>' +
-          '<span class="hs-sub">' + x.n + ' ' + (x.n === 1 ? 'Satz' : 'Sätze') + '</span></div>';
-        gesamt += x.n;
+    /* Zwei getrennte Listen: was ZÄHLT (direkt) und was nur mitarbeitet. */
+    const liste = filter => {
+      let out = '';
+      wochenplanTage().forEach(t => {
+        const teile = t.uebungen.filter(u => u.saetze > 0 && filter(u.ex));
+        if (!teile.length) return;
+        out += '<div class="hist-ex-name">' + t.label + ' · ' + esc(t.plan) + '</div>';
+        teile.forEach(u => {
+          out += '<div class="hist-set"><span class="hs-main hs-main-flex">' + esc(u.ex.name) + '</span>' +
+            '<span class="hs-sub">' + u.saetze + ' ' + (u.saetze === 1 ? 'Satz' : 'Sätze') + '</span></div>';
+        });
       });
-    }
-    const z = Coach.VOLUMEN[mg] || { min: 0, max: 99 };
+      return out;
+    };
+    const direkt = liste(ex => ex.mg === mg);
+    const mit = liste(ex => ex.mg !== mg && Coach.mitMuskeln(ex).indexOf(mg) >= 0);
+    const z = Coach.VOLUMEN[mg] || { min: 0, ziel: 10, max: 18 };
+    const v = wochenplanVolumen()[mg] || { direkt: 0, indirekt: 0, gezaehlt: 0 };
     openSheet('<div class="sheet-title">' + esc(mg) + ' — Zusammensetzung</div>' +
-      '<div class="sheet-sub">' + gesamt + ' direkte Arbeitssätze pro Woche · Ziel: ' + (z.min > 0 ? z.min + '–' + z.max : 'bis ' + z.max) + '</div>' +
-      (inhalt ? '<div class="card" style="padding:10px 14px">' + inhalt + '</div>'
-        : '<div class="empty"><p>Keine Übungen dieser Muskelgruppe im Wochenplan.</p></div>') +
+      '<div class="sheet-sub">' + v.direkt + ' ' + (v.direkt === 1 ? 'Satz' : 'Sätze') + ' pro Woche. ' +
+      'Effizient ' + (z.min > 0 ? z.min + ' bis ' : 'bis ') + z.ziel + ', Obergrenze ' + z.max + '.</div>' +
+      (direkt ? '<div class="card" style="padding:10px 14px">' + direkt + '</div>'
+        : '<div class="empty"><p>Keine Übungen für diese Muskelgruppe im Wochenplan.</p></div>') +
+      (mit ? '<div class="section-title">Arbeitet zusätzlich mit</div>' +
+        '<div class="card" style="padding:10px 14px">' + mit + '</div>' +
+        '<div class="mini-note">' + v.indirekt + ' ' + (v.indirekt === 1 ? 'Satz' : 'Sätze') + ' aus anderen Übungen. Halb gezählt wären das ' +
+        fmtKg(v.indirekt * Coach.INDIREKT_ANTEIL) + ', zusammen ' + fmtKg(v.gezaehlt) + '. ' +
+        'Das ist nur eine Anzeige zum Selbst-Justieren: Der Coach rechnet ausschließlich mit den ' + v.direkt + ' direkten Sätzen.</div>' : '') +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>');
   },
   'wp-info': () => {
@@ -3985,12 +4221,30 @@ const ACTIONS = {
     MGS.forEach(mg => {
       const z = Coach.VOLUMEN[mg];
       tabelle += '<div class="hist-set" style="align-items:flex-start"><span class="hs-main" style="width:96px;flex-shrink:0">' + esc(mg) + '</span>' +
-        '<span class="hs-sub" style="white-space:normal">' + (z.min > 0 ? z.min + '–' + z.max : 'optional, bis ' + z.max) + ' Sätze/Woche — ' + esc(z.hinweis) + '</span></div>';
+        '<span class="hs-sub" style="white-space:normal">' + (z.min > 0 ? z.min + '–' + z.ziel + ' effizient' : 'optional') + ', bis ' + z.max + ' solide — ' + esc(z.hinweis) + '</span></div>';
     });
     openSheet('<div class="sheet-title">So rechnet die Analyse</div>' +
-      '<div class="sheet-sub">Gezählt werden die <b>direkten Arbeitssätze</b> pro Muskelgruppe aus allen zugewiesenen Plänen einer Woche (Aufwärmsätze zählen nicht). Indirektes Volumen ist in den Zielbereichen bereits einkalkuliert — z. B. braucht der Trizeps wenig Direktvolumen, weil er beim Drücken mitarbeitet.</div>' +
+      '<div class="sheet-sub">Gezählt werden die Arbeitssätze aller zugewiesenen Pläne einer Woche, Aufwärmsätze nicht. ' +
+      'Ein Satz zählt für die Muskelgruppe seiner Übung. Mit dieser Zahl arbeitet der Coach.</div>' +
+      '<div class="card coach-schritte">' +
+      [['Unter 4', 'Unter der Mindestdosis. Hier lohnt sich mehr.'],
+       ['4 bis 10', 'Effizient. Jeder Satz zahlt sich gut aus.'],
+       ['10 bis 18', 'Solide. Für denselben Zuwachs braucht es schon deutlich mehr Sätze.'],
+       ['Über 18', 'Teuer. Viel Erholungsaufwand für wenig Zuwachs.']]
+        .map(x => '<div class="coach-schritt"><span class="coach-was">' + x[0] + '</span><span class="coach-wie">' + x[1] + '</span></div>').join('') +
+      '</div>' +
+      '<div class="mini-note">Das sind die Stufen für einen einzelnen Muskel. Halbes Volumen behält grob 70 % des Zuwachses, und für die Maximalkraft bringen Sätze über etwa fünf pro Woche und Übung kaum noch etwas. ' +
+      'Deshalb steigert der Coach über Gewicht und Wiederholungen und legt nur im effizienten Bereich einen Satz dazu. ' +
+      'Die Bereiche je Muskelgruppe stehen unten.</div>' +
+      '<div class="section-title">Mitarbeit aus anderen Übungen</div>' +
+      '<div class="card"><div class="li-sub li-sub-wrap">Rudern trainiert den Bizeps mit, Bankdrücken den Trizeps, Kniebeugen das Gesäß. ' +
+      'Der helle Aufsatz am Balken und die Zeile „mit Mitarbeit" zeigen, wo eine Muskelgruppe läge, wenn man jeden dieser Sätze halb mitzählt. ' +
+      '<b>Das ist nur eine Anzeige.</b> Der Coach rechnet damit nicht, weder bei den Zusatzsätzen im Training noch beim Coach-Check. ' +
+      'Du kannst daran selbst ablesen, ob eine Gruppe in Summe mehr abbekommt, als die direkte Zahl zeigt.</div></div>' +
+      '<div class="section-title">Bereiche je Muskelgruppe</div>' +
       '<div class="card" style="padding:10px 14px">' + tabelle + '</div>' +
-      '<div class="mini-note">Produktive Volumen-Bereiche für Hypertrophie (direkte Sätze/Woche). Grün = im Bereich, Orange = zu wenig, Rot = über dem sinnvollen Maximum.</div>' +
+      '<div class="mini-note">Quellen: Pelland et al. 2026 (Meta-Regression, 67 Studien: Wochenvolumen und Zählweise), ' +
+      'Remmert et al. 2026 (Sättigung je Einheit: etwa 11 Sätze je Muskelgruppe).</div>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Alles klar</button></div>');
   },
   'tpl-new': () => { tplDraft = { id: null, name: '', createdAt: null, exercises: [] }; trainSub = 'tpl-editor'; render(); },
@@ -4353,8 +4607,8 @@ const ACTIONS = {
     const xi = +el.dataset.ex;
     const wex = S.activeWorkout.exercises[xi];
     if (!wex) return;
-    const prog = progressionFor(wex.exId, wex.repMin, wex.repMax, wex);
-    if (prog.kg == null && !(prog.plan && prog.plan.length)) return;
+    const prog = coachPlan()[xi];
+    if (!prog || (prog.kg == null && !(prog.plan && prog.plan.length))) return;
     const vorher = wex.sets.filter(x => !x.warmup).length;
     vorschlagAufSaetze(wex.sets, prog.kg, prog.reps, prog.plan);
     save();
@@ -4369,7 +4623,7 @@ const ACTIONS = {
     const xi = +el.dataset.ex;
     const wex = S.activeWorkout.exercises[xi];
     const ex = exById(wex.exId);
-    const prog = progressionFor(wex.exId, wex.repMin, wex.repMax, wex);
+    const prog = coachPlan()[xi] || progressionFor(wex.exId, wex.repMin, wex.repMax, wex);
     const k = Coach.info(ex);
     /* „So setzt du das um" steht bewusst vor der Begründung: im Training will man
        zuerst wissen, was zu tun ist — die Herleitung kann darunter warten. */
@@ -4401,7 +4655,8 @@ const ACTIONS = {
         '<div class="hist-set hist-set-sum"><span class="hs-n">Σ</span><span class="hs-main">' +
         prog.plan.reduce((a, pp) => a + pp.reps, 0) + ' Wiederholungen · ' +
         fmtKg(Math.round(prog.plan.reduce((a, pp) => a + (pp.kg || 0) * pp.reps, 0))) + ' kg Volumen</span></div></div>' +
-        (prog.satzPlus ? '<div class="mini-note">Ein Satz mehr als zuletzt — siehe „Sätze" unten.</div>' : '')
+        (prog.satzPlus ? '<div class="mini-note">Ein Satz mehr als zuletzt — siehe „Sätze" unten.</div>' : '') +
+        (prog.satzMinus ? '<div class="mini-note">Ein Satz weniger als im Plan — siehe „Sätze" unten. Antippen des Vorschlags streicht nichts; den letzten Satz lässt du einfach offen oder entfernst ihn.</div>' : '')
       : '';
     /* Läuft ein Periodisierungsblock, gehört der Blockplan über alles andere:
        Er ist der Grund, warum die Zahlen so aussehen, wie sie aussehen. */
@@ -4493,6 +4748,7 @@ const ACTIONS = {
       '<div class="sheet-sub">' + wex.sets.length + ' ' + (wex.sets.length === 1 ? 'Satz' : 'Sätze') + ' · ' + fertig + ' abgehakt</div>' +
       '<div class="sheet-actions">' +
       '<button class="btn btn-primary" data-action="wo-ex-replace" data-ex="' + xi + '">Übung ersetzen…</button>' +
+      '<button class="btn" data-action="wo-ex-umbenennen" data-ex="' + xi + '">Umbenennen…</button>' +
       '<button class="btn" data-action="wo-ex-notiz" data-ex="' + xi + '">Notiz</button>' +
       '<button class="btn" data-action="wo-warmup" data-ex="' + xi + '">Aufwärmen berechnen</button>' +
       '<button class="btn" data-action="wo-ex-pause" data-ex="' + xi + '">Pausenziel: ' +
@@ -4500,6 +4756,72 @@ const ACTIONS = {
       (aw.exercises.length > 1 ? '<button class="btn" data-action="wo-ex-order">Reihenfolge ändern…</button>' : '') +
       '<button class="btn btn-danger" data-action="wo-ex-remove" data-ex="' + xi + '">Übung entfernen</button>' +
       '</div>');
+  },
+  /* Umbenennen im Training heißt: ab jetzt als EIGENE Übung weiterführen.
+     Die Karte bleibt, wie sie ist — Sätze, Gewichte, Haken —, nur gehört sie
+     danach zu einer neuen Übung mit eigenem Verlauf, eigenen Rekorden und
+     eigener Coach-Bewertung. Die alte Übung behält ihren Verlauf unverändert.
+     Der Unterschied zu „Übung ersetzen": Dort wechselt die Bewegung und die
+     abgehakten Sätze bleiben bei der alten Übung. Hier ist es dieselbe
+     Bewegung unter eigenem Namen, also wandern auch die abgehakten Sätze mit. */
+  'wo-ex-umbenennen': el => {
+    const aw = S.activeWorkout;
+    if (!aw) return;
+    const xi = +el.dataset.ex;
+    const wex = aw.exercises[xi];
+    if (!wex) return;
+    const ex = exById(wex.exId);
+    openSheet('<div class="sheet-title">Umbenennen</div>' +
+      '<div class="sheet-sub">Der neue Name wird als <b>eigene Übung</b> gespeichert und läuft ab jetzt getrennt: eigener Verlauf, eigene Rekorde, eigene Coach-Bewertung. ' +
+      '„' + esc(ex.name) + '" behält ihren bisherigen Verlauf.</div>' +
+      '<div class="form-row"><label>Name</label><input class="input" id="wo-umb-name" value="' + esc(ex.name) + '" autocomplete="off"></div>' +
+      '<div class="form-row"><label>Muskelgruppe</label><select class="input" id="wo-umb-mg">' +
+        MGS.map(m => '<option' + (m === ex.mg ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
+      '<div class="mini-note">Gerät und Grundübungs-Einstellung werden übernommen. Gibt es schon eine Übung mit diesem Namen, wird sie verwendet statt einer Dublette. ' +
+      'Dein Plan bleibt unverändert — beim Beenden des Trainings fragt Kraftlog wie gewohnt, ob er angepasst werden soll.</div>' +
+      '<div class="sheet-actions"><button class="btn btn-primary" data-action="wo-ex-umbenennen-save" data-ex="' + xi + '">Als eigene Übung speichern</button></div>');
+  },
+  'wo-ex-umbenennen-save': el => {
+    const aw = S.activeWorkout;
+    if (!aw) return;
+    const xi = +el.dataset.ex;
+    const wex = aw.exercises[xi];
+    if (!wex) return;
+    const alt = exById(wex.exId);
+    const name = $('#wo-umb-name').value.trim().replace(/\s+/g, ' ');
+    if (!name) { showToast('Bitte einen Namen eingeben'); return; }
+    if (name.toLowerCase() === alt.name.toLowerCase()) { showToast('Der Name ist unverändert'); return; }
+    let ziel = allExercises().find(e => e.name.trim().toLowerCase() === name.toLowerCase());
+    if (ziel && aw.exercises.some((w, i) => i !== xi && w.exId === ziel.id)) {
+      showToast('„' + ziel.name + '" ist schon in diesem Training');
+      return;
+    }
+    const neu = !ziel;
+    if (neu) {
+      const mg = $('#wo-umb-mg').value;
+      ziel = { id: 'cu-' + Date.now(), name, mg: MGS.indexOf(mg) >= 0 ? mg : alt.mg, eq: alt.eq, compound: !!alt.compound, mgOk: true };
+      if (alt.bw) ziel.bw = true;
+      if (alt.hint) ziel.hint = alt.hint;
+      S.customExercises.push(ziel);
+      /* Pausenziel und Dauer-Notiz gehören zur Bewegung und wandern mit. Ein
+         Periodisierungsblock nicht: Der hängt an der Historie der alten Übung. */
+      const o = S.exerciseSettings[alt.id];
+      if (o && (o.restSec || o.notiz)) {
+        const n = S.exerciseSettings[ziel.id] = {};
+        if (o.restSec) n.restSec = o.restSec;
+        if (o.notiz) n.notiz = o.notiz;
+      }
+    }
+    /* `ersetztFuer` merkt sich, wofür die Karte im Plan steht — daran hängt die
+       Rückfrage „Plan aktualisieren?" am Ende. Zurück auf den Plan-Namen
+       umbenannt heißt: nichts ersetzt. */
+    const ursprung = wex.ersetztFuer || alt.id;
+    wex.ersetztFuer = ursprung === ziel.id ? null : ursprung;
+    wex.exId = ziel.id;
+    save();
+    closeSheet();
+    render();
+    showToast(neu ? 'Als eigene Übung gespeichert' : 'Weiter als „' + ziel.name + '"');
   },
   /* Übung mitten im Training tauschen (Gerät besetzt, Schulter zwickt, …).
      Bereits abgehakte Sätze bleiben bei der alten Übung — so wurden sie ausgeführt.

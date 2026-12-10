@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 QUELLE = Path(__file__).resolve().parent
-APP_ZIEL = Path.home() / 'Desktop' / 'Kraftlog.app' / 'Contents' / 'Resources' / 'app'
+APP_ZIEL = QUELLE.parent / 'Kraftlog.app' / 'Contents' / 'Resources' / 'app'
 DIST = QUELLE / 'dist'
 DATEIEN = ['index.html', 'style.css', 'exercises.js', 'icons.js', 'coach.js', 'charts.js',
            'timer.js', 'app.js', 'manifest.webmanifest', 'sw.js',

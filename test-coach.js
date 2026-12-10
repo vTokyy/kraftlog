@@ -1,5 +1,5 @@
 global.window = {};
-require('/Users/olespieker/Desktop/Kraftlog-Quellcode/coach.js');
+require(__dirname + '/coach.js');
 const C = global.window.KraftlogCoach;
 
 const schraegbank = { id: 'sb', name: 'Schrägbankdrücken', mg: 'Brust', compound: true };

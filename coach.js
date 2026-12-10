@@ -133,20 +133,140 @@ window.KraftlogCoach = (function () {
     }
   };
 
-  /* Produktives Wochenvolumen (direkte Arbeitssätze/Woche, Hypertrophie).
-     min 0 = optionale Gruppe (keine Zu-wenig-Warnung), nur Obergrenze wird geprüft. */
+  /* Wochenvolumen in DIREKTEN Sätzen je Muskelgruppe: Ein Satz zählt für die
+     Muskelgruppe, unter der die Übung einsortiert ist — und nur dort. An
+     dieser Zahl hängt alles, was der Coach entscheidet (Zusatzsatz ja/nein,
+     Streich- und Ergänzungsvorschläge im Wochenplan).
+
+     Die drei Zahlen sind die Effizienzstufen derselben Arbeit (Pelland et al.
+     2026, Sports Med 56:481–505; Meta-Regression über 67 Studien):
+       unter `min`     unter der Mindestdosis — kein verlässlich messbarer Zuwachs
+       `min`–`ziel`    hohe Effizienz: jeder Satz zahlt sich noch gut aus
+       `ziel`–`max`    mittlere Effizienz: für denselben Zuwachs braucht es
+                       schon deutlich mehr zusätzliche Sätze
+       über `max`      niedrige Effizienz: viel Erholungsaufwand für wenig Zuwachs
+     Die Kurve ist eine Wurzelfunktion — halbes Volumen behält grob 70 % des
+     Zuwachses. Der Coach legt deshalb nur unterhalb von `ziel` einen Satz dazu
+     und schlägt oberhalb von `max` vor, wo Sätze wegkönnen.
+
+     `min` 0 = optionale Gruppe (keine Zu-wenig-Warnung).
+     Beine und Rücken sind Sammelgruppen aus mehreren Muskeln (Quadrizeps und
+     Beinbeuger bzw. Lat und oberer Rücken), deshalb sind die Bereiche dort
+     breiter. Bizeps, Trizeps, Gesäß und Unterarme bekommen viel Arbeit aus
+     anderen Übungen mit; ihre Obergrenzen liegen deshalb fest niedriger
+     (dieselben Werte wie vor dem Umbau).
+
+     MITARBEIT ANDERER ÜBUNGEN wird NICHT in die Entscheidung eingerechnet —
+     ausdrücklich so gewollt (Ole, 10.12.2026). Die Zählweise „indirekte Sätze
+     halb" gibt es weiter unten nur als ANZEIGE für die Wochenübersicht, damit
+     man selbst nachjustieren kann. */
   const VOLUMEN = {
-    'Brust':      { min: 12, max: 18, hinweis: 'Hauptbeweger beim Drücken — braucht kein Extra-Polster.' },
-    'Rücken':     { min: 14, max: 20, hinweis: 'Verträgt viel Volumen; verschiedene Zugrichtungen einbauen (vertikal + horizontal).' },
-    'Schultern':  { min: 12, max: 20, hinweis: 'Gilt für Seit- und hintere Schulter (erholen schnell); die vordere wird über das Drücken bereits stark abgedeckt.' },
-    'Bizeps':     { min: 10, max: 16, hinweis: 'Bekommt zusätzlich indirektes Volumen aus allem Ziehen und Rudern.' },
-    'Trizeps':    { min: 8,  max: 12, hinweis: 'Bekommt viel indirekt aus allem Drücken — wenig Direktvolumen nötig.' },
-    'Beine':      { min: 14, max: 26, hinweis: 'Kombinierter Bereich aus Quads (~10–18) und Beinbeugern (~8–14), da viele Übungen beides treffen. Stark ermüdend — auf knie- und hüftdominante Übungen aufteilen.' },
-    'Gesäß':      { min: 8,  max: 14, hinweis: 'Stark ermüdend; über hüftdominante Übungen (Hip Thrust, RDL) abdecken.' },
-    'Bauch/Core': { min: 10, max: 16, hinweis: 'Bekommt isometrisch etwas aus den Grundübungen mit.' },
-    'Waden':      { min: 0,  max: 16, hinweis: 'Optional — kein Pflichtziel. Wenn Waden ein Ziel sind: ~8–16 Sätze.' },
-    'Unterarme':  { min: 0,  max: 12, hinweis: 'Optional — bekommen viel indirekt aus Zug- und Halteübungen.' }
+    'Brust':      { min: 4, ziel: 10, max: 18, hinweis: 'Hauptbeweger beim Drücken.' },
+    'Rücken':     { min: 4, ziel: 12, max: 20, hinweis: 'Sammelgruppe aus Lat und oberem Rücken, deshalb etwas breiter. Vertikal und horizontal ziehen.' },
+    'Schultern':  { min: 4, ziel: 10, max: 18, hinweis: 'Gemeint sind Seit- und hintere Schulter. Die vordere bekommt ihr Volumen aus dem Drücken.' },
+    'Bizeps':     { min: 4, ziel: 8,  max: 16, hinweis: 'Arbeitet bei allem Ziehen und Rudern mit, deshalb liegt die Obergrenze niedriger.' },
+    'Trizeps':    { min: 4, ziel: 8,  max: 12, hinweis: 'Arbeitet bei allem Drücken mit, deshalb liegt die Obergrenze niedriger.' },
+    'Beine':      { min: 6, ziel: 16, max: 26, hinweis: 'Sammelgruppe aus Quadrizeps und Beinbeugern, deshalb breiter.' },
+    'Gesäß':      { min: 4, ziel: 8,  max: 14, hinweis: 'Arbeitet bei Kniebeuge, Beinpresse und Kreuzheben mit, deshalb liegt die Obergrenze niedriger.' },
+    'Bauch/Core': { min: 4, ziel: 10, max: 16, hinweis: 'Bekommt etwas Haltearbeit aus den Grundübungen mit.' },
+    'Waden':      { min: 0, ziel: 10, max: 16, hinweis: 'Optional, kein Pflichtziel.' },
+    'Unterarme':  { min: 0, ziel: 8,  max: 12, hinweis: 'Optional. Bekommen viel Haltearbeit aus Zug- und Trageübungen mit.' }
   };
+  /* NUR ANZEIGE: Gewicht eines indirekten Satzes in der Zusatzzeile der
+     Wochenübersicht. 0,5 ist die Annahme, mit der Pelland et al. die beste
+     Modellgüte erreichten — gemessen ist der Wert nicht. In keine Regel des
+     Coaches fließt diese Zahl ein. */
+  const INDIREKT_ANTEIL = 0.5;
+  /* Ab dieser Zahl Sätze für EINE Muskelgruppe in EINER Einheit ist weiterer
+     Nutzen nicht mehr nachweisbar (Remmert et al. 2026, Sports Med). */
+  const SATZ_SESSION_MAX = 11;
+
+  /* Welche Muskelgruppen arbeiten bei einer Übung nennenswert mit? Gebraucht
+     wird das an zwei Stellen: für die ANZEIGE der Mitarbeit in der
+     Wochenübersicht und dafür, welche Zubringerübungen ein laufender Kraftblock
+     betrifft. In die Volumen-Entscheidungen fließt es nicht ein.
+     Bewusst grob und am Bewegungsmuster festgemacht — eine Näherung, keine
+     Anatomievorlesung. Nicht erfasst werden Drücken für die Schultern (die
+     Zone dort meint Seit- und hintere Schulter) und reine Haltearbeit für
+     Bauch und Unterarme. */
+  /* Importierte und selbst angelegte Übungen tragen das Grundübungs-Häkchen oft
+     nicht, obwohl sie mehrgelenkig sind („Lat Pulldown (Cable)"). Deshalb
+     reicht hier auch das Bewegungsmuster im Namen. */
+  const VERBUND_NAME = {
+    'Rücken':    /row|rudern|pull ?down|latzug|lat pull|pull ?up|chin ?up|klimmz/,
+    'Brust':     /bench|bankdr|press|drück|dip|push ?up|liegestütz/,
+    'Schultern': /press|drück/,
+    'Trizeps':   /bench|bankdr|dip|close grip/,
+    'Beine':     /squat|kniebeug|press|lunge|ausfall|split|step ?up|hack|romanian|rumän|\brdl\b|stiff leg/,
+    'Gesäß':     /hip thrust|thrust/
+  };
+  function mitMuskeln(ex) {
+    if (!ex) return [];
+    const name = String(ex.name || '').toLowerCase();
+    const muster = VERBUND_NAME[ex.mg];
+    const verbund = ex.compound === true || !!(muster && muster.test(name));
+    switch (ex.mg) {
+      case 'Rücken':
+        /* Kreuzheben steht unter Rücken, arbeitet aber über die Hüftstreckung —
+           der Bizeps hält dort nur. */
+        if (/kreuzheben|deadlift|rack ?pull|good ?morning|hyperext|rückenstrecker/.test(name)) return ['Beine', 'Gesäß'];
+        return verbund ? ['Bizeps'] : [];
+      case 'Brust':     return verbund ? ['Trizeps'] : [];
+      case 'Schultern': return verbund ? ['Trizeps'] : [];
+      case 'Trizeps':   return verbund ? ['Brust'] : [];
+      case 'Bizeps':    return verbund ? ['Rücken'] : [];
+      case 'Beine':     return verbund ? ['Gesäß'] : [];
+      case 'Gesäß':     return verbund ? ['Beine'] : [];
+      /* Reverse- und Hammer-Curls beugen den Ellbogen: Das ist Bizepsarbeit,
+         auch wenn die Übung unter Unterarme einsortiert ist. */
+      case 'Unterarme': return (/curl/.test(name) && !/handgelenk|wrist/.test(name)) ? ['Bizeps'] : [];
+      default:          return [];
+    }
+  }
+
+  /* Muskelgruppen, die eine Übung gemeinsam ermüdet. Weiter gefasst als
+     `mitMuskeln`: Hier geht es nicht um Wachstumsreiz, sondern darum, was sich
+     gemeinsam erholen muss — beim Drücken also auch die Schultern. */
+  function ermuedungsGruppen(ex) {
+    if (!ex) return [];
+    const out = [ex.mg].concat(mitMuskeln(ex));
+    if (ex.compound === true && (ex.mg === 'Brust' || ex.mg === 'Schultern' || ex.mg === 'Trizeps')) {
+      out.push('Brust', 'Schultern', 'Trizeps');
+    }
+    return out.filter((mg, i) => out.indexOf(mg) === i);
+  }
+
+  /* Zählt eine Liste von { ex, saetze } je Muskelgruppe.
+     `direkt`   = Sätze der Übungen dieser Gruppe. DIE Zahl für alle Regeln.
+     `indirekt` = Sätze anderer Übungen, bei denen die Gruppe mitarbeitet.
+     `gezaehlt` = direkt + halbe indirekte. Reine Anzeige (Wochenübersicht). */
+  function volumenZaehlen(eintraege) {
+    const out = {};
+    const feld = mg => (out[mg] = out[mg] || { direkt: 0, indirekt: 0, gezaehlt: 0 });
+    (eintraege || []).forEach(e => {
+      if (!e || !e.ex || !(e.saetze > 0)) return;
+      const d = feld(e.ex.mg);
+      d.direkt += e.saetze;
+      d.gezaehlt += e.saetze;
+      mitMuskeln(e.ex).forEach(mg => {
+        const i = feld(mg);
+        i.indirekt += e.saetze;
+        i.gezaehlt += e.saetze * INDIREKT_ANTEIL;
+      });
+    });
+    return out;
+  }
+
+  /* Einordnung einer Wochenzahl (direkte Sätze) in die Stufen von VOLUMEN. */
+  function volumenStufe(mg, saetze) {
+    const z = VOLUMEN[mg];
+    const n = saetze || 0;
+    if (!z) return 'effizient';
+    if (n > z.max) return 'viel';
+    if (n < z.min) return 'wenig';
+    if (n === 0 && z.min === 0) return 'optional';
+    return n <= z.ziel ? 'effizient' : 'solide';
+  }
 
   function info(ex) { return KATEGORIEN[kategorie(ex)]; }
   /* Kleinster real einstellbarer Gewichtsschritt. Der hängt am GERÄT, nicht an
@@ -672,24 +792,38 @@ window.KraftlogCoach = (function () {
      was in Satz 2 und 3 stehen soll — und rät. Deshalb baut dieser Abschnitt aus
      der Bewertung einen vollständigen Satzplan.
 
-     Die SATZZAHL ist dabei eine eigene Progressionsachse, nicht Dekoration:
-     - Muskelaufbau und Kraft steigen mit dem Wochensatz-Volumen, mit
-       abnehmendem Grenznutzen (Pelland et al. 2026, Sports Med 56:481–505;
+     Die SATZZAHL ist dabei die LETZTE Stellschraube, nicht die erste:
+     - Muskelaufbau steigt mit dem Wochenvolumen, aber mit klar abnehmendem
+       Ertrag; für die Maximalkraft flacht die Kurve schon ab etwa fünf
+       Wochensätzen ab (Pelland et al. 2026, Sports Med 56:481–505;
        Meta-Regression über 67 Studien / 2058 Personen).
-     - Sätze planmäßig DAZUZUNEHMEN ist ein wirksamer Überlastungsweg:
-       +4 bzw. +6 Sätze/Woche alle zwei Wochen schlugen konstantes Volumen bei
-       Trainierten deutlich in der Kraft (Enes et al. 2024, Med Sci Sports Exerc
-       56(3):553–563), bei Trainierten weiblich zusätzlich in der Muskelfläche
-       (Enes et al. 2025, J Sports Sci 43(4):381–392).
-     - Pro Einheit gibt es eine Sättigung: Der Punkt ohne erkennbaren
-       Zusatznutzen liegt bei ~11 „fractional" Sätzen je Muskelgruppe und
-       Einheit (Remmert et al. 2025, SportRxiv-Preprint). Eine einzelne Übung
-       darf davon nicht alles verbrauchen.
+     - Steigern über Gewicht und Steigern über Wiederholungen bringt bei fester
+       Satzzahl gleich viel (Plotkin et al. 2022, PeerJ 10:e14142). Solange
+       sich eine der beiden Größen bewegt, gibt es keinen Grund für mehr Sätze.
+     - Sätze planmäßig dazuzunehmen ist bei Trainierten NICHT verlässlich
+       besser: Gehaltenes Volumen schlug +30 % und +60 % im 1RM und war beim
+       Muskel gleichauf (Barsuhn et al. 2025, J Appl Physiol); Enes et al.
+       (2024, 2025) fanden kleine Vorteile, aber von 22 Wochensätzen aus. Eine
+       Regel „erst auf fünf Sätze, dann Gewicht" ist nirgends belegt.
+     - Pro Einheit gibt es eine Sättigung: Ab ~11 Sätzen je
+       Muskelgruppe und Einheit ist kein Zusatznutzen mehr nachweisbar, für die
+       Kraft schon ab ~2 direkten Sätzen (Remmert et al. 2026, Sports Med).
+     Daraus folgt die Regel unten: Ein Zusatzsatz kommt nur bei einem echten
+     Plateau, nur bei niedrigem Wochenvolumen, und nie als Rampe.
      ====================================================================== */
 
-  /* Obergrenze für EINE Übung in EINER Einheit — siehe Remmert et al. 2025.
-     Fünf Sätze lassen Platz für eine zweite Übung derselben Muskelgruppe. */
+  /* Obergrenze für EINE Übung in EINER Einheit — das, was man von Hand oder in
+     einem Periodisierungsblock einstellen darf. Fünf Sätze lassen Platz für
+     eine zweite Übung derselben Muskelgruppe (Remmert et al. 2026). */
   const SATZ_MAX_UEBUNG = 5;
+  /* Der Coach selbst legt nie über diese Satzzahl hinaus einen Satz dazu. */
+  const SATZ_PLUS_BIS = 4;
+  /* Höchstens so viele Zusatzsätze schlägt der Coach in EINEM Training vor —
+     und höchstens einen je Muskelgruppe. Die Verteilung über die Übungen macht
+     app.js, weil nur dort das ganze Training bekannt ist. */
+  const PLUS_MAX_TRAINING = 2;
+  /* So viele Einheiten ohne Fortschritt gelten als Plateau. */
+  const PLATEAU_EINHEITEN = 3;
 
   /* Erwarteter Wiederholungsabfall JE SATZ, wenn keine eigene Historie vorliegt.
      Der oft zitierte Wert (zweiter Satz ~70 % des ersten) stammt aus Sätzen BIS
@@ -713,23 +847,63 @@ window.KraftlogCoach = (function () {
     return Math.pow(a.min / a.max, 1 / (a.reps.length - 1));
   }
 
-  /* Wie viele Arbeitssätze? Grundsatz: die Satzzahl, die auch bisher stand.
-     Erhöht wird nur unter allen folgenden Bedingungen gleichzeitig:
-       – die Lastachse gibt gerade nichts her (typ 'wdh'/'halten'),
-       – die Last steht schon seit zwei Einheiten,
-       – die Satzzahl stand in beiden Einheiten gleich (das ergibt von selbst
-         Enes' Rhythmus „alle zwei Wochen ein Satz mehr" statt einer Rampe),
-       – die Ermüdung ist nicht schon jetzt zu groß,
-       – Wochenvolumen und Satzobergrenze lassen es zu. */
+  /* Hat sich von Einheit `a` zu Einheit `b` etwas bewegt — Last ODER
+     Wiederholungen? Mehr Last ist Fortschritt, weniger Last keiner. Bei gleicher
+     Last zählt die Wiederholungssumme über die Sätze, die beide Einheiten
+     haben: 8/7/6 → 8/8/7 ist Fortschritt, auch wenn der Top-Satz gleich blieb. */
+  function fortschritt(a, b) {
+    if (!a || !a.length || !b || !b.length) return false;
+    const ka = topSatz(a).kg || 0, kb = topSatz(b).kg || 0;
+    if (kb > ka) return true;
+    if (kb < ka) return false;
+    const n = Math.min(a.length, b.length);
+    const summe = ws => ws.slice(0, n).reduce((x, y) => x + (y.reps || 0), 0);
+    return summe(b) > summe(a);
+  }
+
+  /* Wie viele Arbeitssätze? Grundsatz: die Satzzahl, mit der die Übung ins
+     Training gegangen ist. Ein Satz mehr kommt nur, wenn ALLES zutrifft:
+       – echtes Plateau: seit drei Einheiten bewegt sich weder Gewicht noch
+         Wiederholungszahl (steigende Wiederholungen bei gleicher Last sind
+         KEIN Stillstand, sondern doppelte Progression, wie sie sein soll),
+       – die Satzzahl stand in den letzten beiden Einheiten gleich,
+       – die Ermüdung über die Sätze ist nicht schon jetzt zu groß,
+       – die Übung hat weniger als SATZ_PLUS_BIS Sätze,
+       – die Muskelgruppe bleibt mit dem neuen Satz im effizienten Bereich
+         ihres Wochenvolumens (bis `ziel`),
+       – und das Training hat sein Kontingent nicht schon verbraucht
+         (`kontext.plusSperre`, von app.js gesetzt).
+
+     BEZUGSGRÖSSE ist `kontext.satzStart`: die Satzzahl beim Trainingsstart,
+     eingefroren. Früher stand hier die AKTUELLE Satzzahl der Karte — wer den
+     Vorschlag annahm, hatte damit sofort eine höhere Basis und bekam den
+     nächsten Zusatzsatz angeboten, bis fünf erreicht waren. Mit dem
+     eingefrorenen Bezug ändert das Annehmen den Vorschlag nicht mehr. */
   function satzZahl(ex, r, ws, wsDavor, kontext) {
     kontext = kontext || {};
     const gehabt = (ws && ws.length) || 0;
-    const geplant = kontext.sessionSaetze > 0 ? Math.round(kontext.sessionSaetze) : 0;
-    const basis = clamp(geplant || gehabt || 3, 1, 20);
+    const start = kontext.satzStart > 0 ? Math.round(kontext.satzStart) : 0;
+    const aktuell = kontext.sessionSaetze > 0 ? Math.round(kontext.sessionSaetze) : 0;
+    /* Ohne eingefrorenen Start (Aufruf außerhalb eines Trainings, alte Daten)
+       gilt die aktuelle Satzzahl. Hat man im Training selbst Sätze gestrichen,
+       gilt die kleinere Zahl — der Coach holt Gestrichenes nicht zurück. */
+    const bezug = clamp(start || aktuell || gehabt || 3, 1, 20);
+    const basis = clamp(aktuell ? Math.min(bezug, aktuell) : bezug, 1, 20);
     const nein = grund => ({ n: basis, plus: false, grund: grund });
 
     if (kontext.keineSatzsteigerung) {
       return nein('Satzzahl bleibt bei ' + basis + ' — in diesem Modus wird immer nur EINE Stellschraube bewegt.');
+    }
+    /* Entlastungswoche eines laufenden Blocks: Die Zubringerübungen derselben
+       Muskelgruppen nehmen einen Satz heraus, sonst entlastet nur die
+       Hauptübung und der Rest hält die Ermüdung hoch. */
+    if (kontext.blockDeload && r.typ !== 'deload' && bezug >= 2) {
+      return {
+        n: bezug - 1, plus: false, minus: true,
+        grund: (bezug - 1) + ' statt ' + bezug + ' Sätze. ' + esc0(kontext.blockDeload) +
+          ' Den letzten Satz lässt du diese Woche weg; nächste Woche gilt wieder die normale Satzzahl. ' +
+          'Umfang senken bei gehaltener Last ist die Form der Entlastung, die Kraft erhält (Bosquet et al. 2007).'
+      };
     }
     if (r.typ === 'deload') {
       return nein(basis + ' Sätze wie bisher. Beim Deload sinkt die Intensität, nicht das Volumen — sonst verlierst du mit der Last auch den Reiz.');
@@ -737,33 +911,46 @@ window.KraftlogCoach = (function () {
     if (r.typ === 'plus') {
       return nein(basis + ' Sätze wie bisher. Diese Einheit steigt das Gewicht; Last und Volumen gleichzeitig zu erhöhen macht einen Rückschlag unauswertbar.');
     }
-    if (basis >= SATZ_MAX_UEBUNG) {
-      return nein(basis + ' Sätze — das ist die Obergrenze für eine einzelne Übung. Mehr Sätze je Einheit bringen ab etwa 11 Sätzen pro Muskelgruppe keinen erkennbaren Zusatznutzen mehr (Remmert et al. 2025); der Rest gehört auf eine zweite Übung oder einen zweiten Tag.');
+    if (basis >= SATZ_PLUS_BIS) {
+      return nein(basis + ' Sätze wie bisher. Über ' + SATZ_PLUS_BIS + ' Sätze hinaus legt der Coach bei einer Übung keinen dazu: ' +
+        'Der Nutzen weiterer Sätze am selben Tag flacht stark ab (Remmert et al. 2026). Gesteigert wird über Gewicht und Wiederholungen.');
     }
     const abfall = abfallAnalyse(ws);
     if (abfall.stufe === 'stark' || abfall.stufe === 'auffaellig') {
       return nein(basis + ' Sätze — ein Satz mehr wäre jetzt falsch: Deine Wiederholungen fielen schon über die bestehenden Sätze um ' +
         Math.round(abfall.anteil * 100) + ' %. Erst die vorhandenen Sätze zusammenhalten, dann erweitern.');
     }
-    const top = topSatz(ws);
-    const topDavor = (wsDavor && wsDavor.length) ? topSatz(wsDavor) : null;
-    if (!topDavor || (topDavor.kg || 0) < (top.kg || 0)) {
-      return nein(basis + ' Sätze wie bisher. Ein zusätzlicher Satz kommt erst, wenn die Last zwei Einheiten lang gestanden hat — sonst ändern sich zwei Dinge auf einmal.');
+    const e = kontext.einheiten;
+    const davor2 = (e && e.length >= PLATEAU_EINHEITEN) ? e[e.length - PLATEAU_EINHEITEN].ws : null;
+    if (!wsDavor || !wsDavor.length || !davor2 || !davor2.length) {
+      return nein(basis + ' Sätze wie bisher. Über die Satzzahl entscheidet der Coach erst mit ' + PLATEAU_EINHEITEN +
+        ' Einheiten Verlauf — vorher lässt sich ein Stillstand nicht von einem schlechten Tag unterscheiden.');
+    }
+    if (fortschritt(wsDavor, ws) || fortschritt(davor2, wsDavor) || fortschritt(davor2, ws)) {
+      return nein(basis + ' Sätze wie bisher. Du kommst über Gewicht oder Wiederholungen voran — solange das so ist, bringt ein weiterer Satz ' +
+        'vor allem mehr Ermüdung. Steigern über Last und über Wiederholungen wirkt bei fester Satzzahl gleich gut (Plotkin et al. 2022).');
     }
     if (wsDavor.length !== gehabt) {
-      return nein(basis + ' Sätze — die Satzzahl hat sich zuletzt gerade erst geändert. Ein neuer Satz will zweimal gestanden haben, bevor der nächste kommt (Enes et al. 2024: Zuwachs alle zwei Wochen, nicht jede Einheit).');
+      return nein(basis + ' Sätze — die Satzzahl hat sich zuletzt gerade erst geändert. Ein neuer Satz will zweimal gestanden haben, bevor der nächste kommt.');
     }
     const z = VOLUMEN[ex.mg];
     const woche = kontext.wochenSaetze;
-    if (z && woche != null && woche + 1 > z.max) {
-      return nein(basis + ' Sätze. ' + esc0(ex.mg) + ' steht mit ' + woche + ' Sätzen pro Woche bereits am oberen Ende des produktiven Bereichs (' +
-        (z.min > 0 ? z.min + '–' : 'bis ') + z.max + '). Mehr Volumen bringt hier nichts mehr — der Zuwachs flacht ab (Pelland et al. 2026), die Erholung nicht.');
+    if (z && woche != null && woche + 1 > z.ziel) {
+      return nein(basis + ' Sätze wie bisher. ' + esc0(ex.mg) + ' steht mit ' + fmtKgLokal(woche) + ' Sätzen pro Woche schon dort, ' +
+        'wo ein weiterer Satz nur noch wenig bringt (effizient bis ' + z.ziel + '; Pelland et al. 2026). ' +
+        'Der Stillstand ist hier eher ein Erholungs- als ein Volumenthema: Schlaf, Essen und Pausen prüfen, sonst eine leichtere Woche einlegen.');
+    }
+    if (kontext.plusSperre) {
+      return nein(basis + ' Sätze wie bisher. ' + esc0(kontext.plusSperre));
     }
     return {
       n: basis + 1, plus: true,
-      grund: basis + 1 + ' statt ' + basis + ' Sätze. Die Last steht seit zwei Einheiten und die Sätze halten zusammen — dann ist Volumen der nächste Hebel, nicht mehr Gewicht. ' +
-        'Planmäßiges Satz-Hinzufügen schlug konstantes Volumen bei Trainierten deutlich (Enes et al. 2024)' +
-        (woche != null && z ? '; ' + ex.mg + ' liegt danach bei ' + (woche + 1) + ' Sätzen pro Woche (Zielbereich ' + (z.min > 0 ? z.min + '–' : 'bis ') + z.max + ').' : '.')
+      grund: (basis + 1) + ' statt ' + basis + ' Sätze. Seit ' + PLATEAU_EINHEITEN + ' Einheiten bewegt sich weder das Gewicht noch die Wiederholungszahl, ' +
+        'und die Sätze halten zusammen — dann ist ein Satz mehr der nächste Hebel. ' +
+        (woche != null && z
+          ? esc0(ex.mg) + ' liegt danach bei ' + fmtKgLokal(woche + 1) + ' Sätzen pro Woche (effizient bis ' + z.ziel + '). '
+          : '') +
+        'Der Vorschlag gilt einmal: Annehmen ändert ihn nicht, und in diesem Training kommt höchstens ein Zusatzsatz je Muskelgruppe.'
     };
   }
 
@@ -824,6 +1011,7 @@ window.KraftlogCoach = (function () {
     r.saetze = plan.length;
     r.plan = plan;
     r.satzPlus = sz.plus === true;
+    r.satzMinus = sz.minus === true;
     r.planText = plan.length + ' × ' + fmtKgLokal(r.kg) + ' kg · ' + satzSchema(plan) + ' Wdh.';
     const gleich = plan.every(p => p.reps === plan[0].reps);
     r.hinweis = hinweisSetzen(r.hinweis, ['Sätze', sz.grund]);
@@ -969,7 +1157,10 @@ window.KraftlogCoach = (function () {
     if (vor && (stand.woche === 2 || stand.woche === 3)) {
       const check = periodErfuellt(vor, kontext.einheiten,
         stand.wocheStart - 7 * 86400000, stand.wocheStart);
-      if (check.hat && !check.erfuellt) {
+      /* Auch eine AUSGEFALLENE Vorwoche hält die Last: Die Woche läuft rein
+         nach Kalender weiter, und ohne diese Bremse spränge der Block nach einer
+         verpassten Woche um zwei Schritte auf einmal. */
+      if (!check.hat || !check.erfuellt) {
         kg = vor.kg;
         gehalten = check;
       }
@@ -984,9 +1175,11 @@ window.KraftlogCoach = (function () {
     const grund =
       'Periodisierung, Block ' + stand.block + ', Woche ' + stand.woche + ' von ' + PERIOD_WOCHEN + ' („' + w.name + '"). ' +
       (gehalten
-        ? 'Die Last bleibt bei ' + fmtKgLokal(kg) + ' kg statt ' + fmtKgLokal(w.kg) + ' kg: In Woche ' + (stand.woche - 1) +
-          ' standen ' + gehalten.ist + ' von ' + gehalten.soll + ' vorgegebenen Wiederholungen. Der Block steigert nur auf einer vollständig ' +
-          'absolvierten Woche — sonst schleppst du eine Lücke bis in die Peak-Woche mit. '
+        ? 'Die Last bleibt bei ' + fmtKgLokal(kg) + ' kg statt ' + fmtKgLokal(w.kg) + ' kg: ' +
+          (gehalten.hat
+            ? 'In Woche ' + (stand.woche - 1) + ' standen ' + gehalten.ist + ' von ' + gehalten.soll + ' vorgegebenen Wiederholungen. '
+            : 'In Woche ' + (stand.woche - 1) + ' gab es keine Einheit mit dieser Übung. ') +
+          'Der Block steigert nur auf einer vollständig absolvierten Woche — sonst schleppst du eine Lücke bis in die Peak-Woche mit. '
         : '') +
       (stand.woche === 4
         ? 'Entlastungswoche: ~' + Math.round(PERIOD_DELOAD_ANTEIL * 100) + ' % der Peak-Last (' + fmtKgLokal(wochen[2].kg) + ' kg) bei reduziertem Umfang. ' +
@@ -1036,9 +1229,169 @@ window.KraftlogCoach = (function () {
 
 
   /* Öffentliche Bewertung: Regelwerk + vollständiger Satzplan.
-     `kontext` (optional) = { sessionSaetze, wochenSaetze, keineSatzsteigerung }. */
+     `kontext` (optional) = { satzStart, sessionSaetze, wochenSaetze, einheiten,
+     plusSperre, blockDeload, keineSatzsteigerung } — siehe satzZahl(). */
   function empfehlung(ex, ws, wsDavor, repMin, repMax, kontext) {
     return satzplan(empfehlungKern(ex, ws, wsDavor, repMin, repMax), ex, ws, wsDavor, kontext);
+  }
+
+  /* ======================================================================
+     3d. Wochen-Check — konkrete Vorschläge für den Wochenplan
+     ----------------------------------------------------------------------
+     Die Volumen-Analyse sagte bisher nur „zu viel" oder „zu wenig". Hier wird
+     daraus eine Ansage: welche Übung, an welchem Tag, wie viele Sätze.
+
+     Der Check ÄNDERT NICHTS. Er liest den Plan und gibt Text zurück; ob etwas
+     davon umgesetzt wird, entscheidet der Mensch im Plan-Editor.
+
+     Eingabe `tage`: [{ label, plan, uebungen: [{ ex, saetze }] }] — ein Eintrag
+     je Trainingstag der Woche, Übungen in Planreihenfolge.
+     `opts.geschuetzt`: Muskelgruppen im Reha-Modus. Dort steuert die Reha-Stufe
+     das Volumen; der Check schlägt weder Streichen noch Ergänzen vor.
+     `opts.kraft`: Übungen mit laufendem Periodisierungsblock (Kraftziel). Sie
+     werden nie als Streichkandidat genannt und bekommen einen eigenen Hinweis
+     zur Verteilung über die Woche.
+
+     Reihenfolge beim Streichen, und warum:
+       1. Isolationsübungen vor Verbundübungen — sie treffen nur die eine
+          Gruppe, die zu viel hat, und kosten am wenigsten Kraftübertrag.
+       2. Die Einheit, in der die Gruppe am meisten Sätze hat — dort liegen die
+          Sätze mit dem kleinsten Zusatznutzen (Remmert et al. 2026).
+       3. Die Übung mit den meisten Sätzen. Keine Übung fällt unter zwei Sätze.
+     ====================================================================== */
+  const CHECK_SATZ_MIN = 2;
+
+  /* Sättigungsgrenze je Einheit. Für die beiden Sammelgruppen liegt sie höher:
+     „Beine" und „Rücken" sind mehrere Muskeln in einem Topf, also gilt dort
+     nicht die 11 eines einzelnen Muskels. */
+  const SESSION_MAX_SAMMEL = { 'Beine': 16, 'Rücken': 12 };
+  function sessionMax(mg) { return SESSION_MAX_SAMMEL[mg] || SATZ_SESSION_MAX; }
+  function satzWort(n) { return n === 1 ? 'Satz' : 'Sätze'; }
+
+  function wochenCheck(tage, opts) {
+    opts = opts || {};
+    const geschuetzt = opts.geschuetzt || [];
+    const kraft = (opts.kraft || []).filter(k => k && k.ex);
+    const istKraft = ex => kraft.some(k => k.ex.id === ex.id);
+    const alle = [];
+    (tage || []).forEach(t => (t.uebungen || []).forEach(u => {
+      if (u && u.ex && u.saetze > 0) alle.push({ tag: t, ex: u.ex, saetze: u.saetze, rest: u.saetze });
+    }));
+    const zaehle = liste => volumenZaehlen(liste.map(a => ({ ex: a.ex, saetze: a.rest })));
+    const volumen = volumenZaehlen(alle);
+    const punkte = [];
+    if (!alle.length) return { volumen: volumen, nachher: volumen, punkte: punkte };
+    const ort = a => a.tag.label + (a.tag.plan ? ', „' + a.tag.plan + '"' : '');
+    /* Alle Entscheidungen hier laufen über DIREKTE Sätze. Die halb gezählte
+       Mitarbeit steht in `volumen` nur für die Anzeige mit drin. */
+    const amTag = (t, mg) => { const v = zaehle(alle.filter(a => a.tag === t))[mg]; return v ? v.direkt : 0; };
+
+    /* 1. Über dem Bereich — Sätze nennen, die wegkönnen */
+    Object.keys(VOLUMEN).forEach(mg => {
+      const z = VOLUMEN[mg];
+      const v = zaehle(alle)[mg];
+      if (!v || v.direkt <= z.max) return;
+      const ueber = v.direkt - z.max;
+      if (geschuetzt.indexOf(mg) >= 0) return;
+      let weg = Math.ceil(ueber);
+      const kand = alle.filter(a => a.ex.mg === mg && !istKraft(a.ex));
+      while (weg > 0) {
+        const wahl = kand.filter(a => a.rest > CHECK_SATZ_MIN).sort((a, b) =>
+          ((a.ex.compound ? 1 : 0) - (b.ex.compound ? 1 : 0)) ||
+          (amTag(b.tag, mg) - amTag(a.tag, mg)) ||
+          (b.rest - a.rest))[0];
+        if (!wahl) break;
+        wahl.rest--;
+        weg--;
+      }
+      const schnitte = kand.filter(a => a.rest < a.saetze);
+      const zeilen = schnitte.map(a => ort(a) + ': ' + a.ex.name + ' von ' + a.saetze + ' auf ' + a.rest + ' ' + satzWort(a.rest));
+      const danach = zaehle(alle)[mg].direkt;
+      punkte.push({
+        art: 'viel', mg: mg,
+        titel: mg + ': ' + v.direkt + ' Sätze pro Woche, ' + ueber + ' über dem Bereich',
+        zeilen: zeilen,
+        text: (zeilen.length
+            ? 'Damit liegt ' + mg + ' bei ' + danach + '. '
+            : 'Hier lässt sich kein einzelner Satz mehr kürzen, ohne eine Übung unter ' + CHECK_SATZ_MIN + ' Sätze zu drücken — dann eher eine Übung ganz streichen. ') +
+          (weg > 0 && zeilen.length ? 'Für den Rest müsste eine Übung ganz raus. ' : '') +
+          'Über ' + z.max + ' Sätzen kostet jeder weitere viel Erholung und bringt nur noch wenig; ' +
+          'halbes Volumen behält grob 70 % des Zuwachses (Pelland et al. 2026).'
+      });
+    });
+
+    /* 2. Zu viel in EINER Einheit — nach den Streichungen von oben gerechnet */
+    (tage || []).forEach(t => {
+      const heute = alle.filter(a => a.tag === t);
+      const v = zaehle(heute);
+      Object.keys(v).forEach(mg => {
+        const grenze = sessionMax(mg);
+        if (!VOLUMEN[mg] || geschuetzt.indexOf(mg) >= 0 || v[mg].direkt <= grenze) return;
+        const zuViel = v[mg].direkt - grenze;
+        const letzte = heute.filter(a => a.ex.mg === mg && !istKraft(a.ex) && a.rest > CHECK_SATZ_MIN)
+          .sort((a, b) => (a.ex.compound ? 1 : 0) - (b.ex.compound ? 1 : 0)).pop();
+        punkte.push({
+          art: 'einheit', mg: mg,
+          titel: t.label + (t.plan ? ', „' + t.plan + '"' : '') + ': ' + v[mg].direkt + ' Sätze ' + mg + ' in einer Einheit',
+          zeilen: [],
+          text: 'Ab etwa ' + grenze + ' Sätzen für eine Muskelgruppe am selben Tag ist weiterer Nutzen nicht mehr nachweisbar (Remmert et al. 2026). ' +
+            zuViel + ' ' + satzWort(zuViel) + ' davon ' + (zuViel === 1 ? 'bringt' : 'bringen') + ' an einem anderen Tag mehr' +
+            (letzte ? ' — Kandidat: ' + letzte.ex.name + '.' : '.')
+        });
+      });
+    });
+
+    /* 3. Unter der Mindestdosis */
+    const nachher = zaehle(alle);
+    Object.keys(VOLUMEN).forEach(mg => {
+      const z = VOLUMEN[mg];
+      const ist = nachher[mg] ? nachher[mg].direkt : 0;
+      if (!(z.min > 0) || ist >= z.min || geschuetzt.indexOf(mg) >= 0) return;
+      const fehlt = z.min - ist;
+      /* Wohin damit? Dorthin, wo die Gruppe schon trainiert wird; sonst an den
+         Tag mit den wenigsten Sätzen. */
+      let ziel = null, best = -1;
+      (tage || []).forEach(t => {
+        const n = amTag(t, mg);
+        if (n > best) { best = n; ziel = t; }
+      });
+      if (!(best > 0)) {
+        ziel = null;
+        (tage || []).forEach(t => {
+          const n = alle.filter(a => a.tag === t).reduce((x, a) => x + a.rest, 0);
+          if (!ziel || n < ziel.n) ziel = { t: t, n: n };
+        });
+        ziel = ziel ? ziel.t : null;
+      }
+      punkte.push({
+        art: 'wenig', mg: mg,
+        titel: mg + ': ' + ist + ' ' + satzWort(ist) + ' pro Woche, Mindestdosis ' + z.min,
+        zeilen: ziel ? [ziel.label + (ziel.plan ? ', „' + ziel.plan + '"' : '') + ': ' + fehlt + ' ' + satzWort(fehlt) + ' ' + mg + ' ergänzen'] : [],
+        text: 'Unter etwa ' + z.min + ' Sätzen pro Woche ist kein verlässlich messbarer Zuwachs zu erwarten (Pelland et al. 2026). ' +
+          'Das ist die eine Stelle, an der mehr Sätze sich klar lohnen.'
+      });
+    });
+
+    /* 4. Kraftziel: Verteilung der Hauptübung über die Woche */
+    kraft.forEach(k => {
+      const eintr = alle.filter(a => a.ex.id === k.ex.id);
+      if (!eintr.length) return;
+      const tageMit = eintr.map(a => a.tag).filter((t, i, l) => l.indexOf(t) === i);
+      if (tageMit.length !== 1) return;
+      const n = eintr.reduce((x, a) => x + a.saetze, 0);
+      punkte.push({
+        art: 'kraft', mg: k.ex.mg,
+        titel: k.ex.name + ': ' + n + ' ' + satzWort(n) + ' an einem Tag',
+        zeilen: n >= 4
+          ? [tageMit[0].label + ': ' + k.ex.name + ' von ' + n + ' auf 3 Sätze', 'Zweiter Tag: 2 bis 3 schwere Sätze ' + k.ex.name]
+          : ['Zweiter Tag: 2 bis 3 schwere Sätze ' + k.ex.name],
+        text: 'Für das 1RM zählt die Zahl der Einheiten mehr als die Zahl der Sätze: Ab etwa 2 direkten Sätzen je Einheit ist kein Zusatznutzen ' +
+          'für die Kraft mehr nachweisbar (Remmert et al. 2026), eine zweite Einheit pro Woche hilft dagegen messbar (Pelland et al. 2026). ' +
+          (n >= 4 ? 'Die Sätze 4 und 5 am selben Tag kosten vor allem Erholung.' : 'Eine zweite kurze Einheit bringt mehr als weitere Sätze am selben Tag.')
+      });
+    });
+
+    return { volumen: volumen, nachher: nachher, punkte: punkte };
   }
 
   /* ======================================================================
@@ -1400,15 +1753,19 @@ window.KraftlogCoach = (function () {
     'Schoenfeld et al. 2016 & Grgic et al. 2017 (Satzpausen), ACSM 2009 (Steigerungsschritt 2–10 %), ' +
     'Halperin et al. 2022 (Verlässlichkeit von RIR-Schätzungen), ' +
     'Pelland et al. 2026 (Dosis-Wirkung von Wochenvolumen und -frequenz), ' +
-    'Enes et al. 2024/2025 (planmäßiges Satz-Hinzufügen schlägt konstantes Volumen), ' +
-    'Remmert et al. 2025 (Sättigung des Satzvolumens je Einheit), ' +
+    'Remmert et al. 2026 (Sättigung des Satzvolumens je Einheit: ~11 Sätze für Muskelaufbau, ~2 für Kraft), ' +
+    'Barsuhn et al. 2025 und Enes et al. 2024/2025 (Sätze planmäßig erhöhen: bei Trainierten kein verlässlicher Vorteil), ' +
+    'Schoenfeld et al. 2019, Aube et al. 2022, Brigatto et al. 2022 (Volumenvergleiche an Trainierten), ' +
     'Chaves et al. 2024 (Steigerung über Last und über Wiederholungen gleichwertig).';
 
   return {
     kategorie, info, pauseFuer, pauseInfo, PAUSEN, PAUSE_MIN, repBereich,
     inkrement, empfehlung, QUELLEN, VOLUMEN,
+    /* Wochenvolumen */
+    INDIREKT_ANTEIL, SATZ_SESSION_MAX, mitMuskeln, ermuedungsGruppen, volumenZaehlen, volumenStufe, wochenCheck,
     /* Satzvorgabe */
-    satzplan, satzZahl, satzPlanBauen, satzRate, satzSchema, SATZ_MAX_UEBUNG,
+    satzplan, satzZahl, satzPlanBauen, satzRate, satzSchema, fortschritt,
+    SATZ_MAX_UEBUNG, SATZ_PLUS_BIS, PLUS_MAX_TRAINING, PLATEAU_EINHEITEN,
     /* Periodisierung */
     periodEmpfehlung, periodStand, periodWochen, periodErfuellt,
     PERIOD_WOCHEN, PERIOD_STUFEN, PERIOD_DELOAD_ANTEIL, PERIOD_QUELLEN,

@@ -1,6 +1,6 @@
 # Kraftlog — Aufbau und Architektur
 
-Stand: Juli 2026 (App-Version v23). Kraftlog ist ein Krafttraining- und Lauf-Tracker mit
+Stand: Dezember 2026 (App-Version v45; die Abschnitte tragen jeweils „ab vNN"). Kraftlog ist ein Krafttraining- und Lauf-Tracker mit
 Fokus auf progressivem Overload: Gewicht, Wiederholungen, Sätze, echte Satzpausen, RPE,
 PRs, evidenzbasierte Steigerungsvorschläge, Wochenplan mit Volumen-Analyse, Strong-Import,
 Strava-Anbindung und Push-Weckruf am Pausenende. Sprache der Oberfläche: Deutsch.
@@ -211,6 +211,38 @@ Zeile erledigt ist, trägt der grüne Hintergrund.
 
 Abgedeckt durch `test-pr-edit.js` (10 Fälle inkl. PR-Ketten und Aufwärmsätzen).
 
+### Übung im Training umbenennen (ab v45)
+
+Im Übungsmenü des laufenden Trainings (`wo-ex-menu`) gibt es „Umbenennen…"
+(`wo-ex-umbenennen` → `wo-ex-umbenennen-save`). Umbenennen heißt hier: **ab jetzt als
+eigene Übung weiterführen**. Es entsteht ein Eintrag in `S.customExercises`
+(`eq`, `compound`, `bw`, `hint` von der alten Übung geerbt, Muskelgruppe im Dialog
+wählbar, `mgOk: true`), und die Karte wechselt ihre `exId`. Sätze, Gewichte und Haken
+der Karte bleiben, die alte Übung behält ihren Verlauf unverändert.
+
+- Gibt es schon eine Übung mit diesem Namen (eingebaut oder eigen), wird **sie**
+  verwendet statt einer Dublette; steht sie bereits im selben Training, bricht die
+  Aktion mit einem Toast ab.
+- `restSec` und `notiz` aus `exerciseSettings` wandern mit, ein Periodisierungsblock
+  **nicht** (der hängt an der Historie der alten Übung).
+- `wex.ersetztFuer` merkt sich die Plan-Übung. Damit greift am Trainingsende die
+  vorhandene Rückfrage „Plan aktualisieren?" — der Plan selbst wird nie still geändert.
+- Unterschied zu „Übung ersetzen": Dort wechselt die Bewegung, abgehakte Sätze
+  bleiben bei der alten Übung. Beim Umbenennen ist es dieselbe Bewegung, also wandert
+  die ganze Karte.
+
+### Zuordnung der eigenen Übungen prüfen (ab v45)
+
+`zuordnungPruefen()` hält jede eigene Übung gegen `strongGuessMgEq(name)`. Der Rater
+liefert seit v45 zusätzlich `sicher` (eine Regel hat gegriffen; ohne Treffer bleibt
+der Import-Fallback „Rücken"). Daraus drei Töpfe im Sheet `zu-pruefen` (Einstieg im
+Wochenplan): **auffällig** (Name legt eine andere Muskelgruppe nahe → „Auf X ändern"
+oder „Passt so"), **unklar** (Name sagt nichts → „X stimmt") und unauffällig.
+„Passt so" setzt `mgOk: true` an der Übung, damit sie nicht wieder gemeldet wird.
+Geändert wird nur auf Knopfdruck. Die Regeln in `REGELN` stehen in Vorrang-Reihenfolge
+(das Spezifische vor dem Allgemeinen), sonst landet „Calf Press (Leg Press)" über
+`press` bei den Schultern.
+
 ### Training-Ansicht nach App-Wechsel (ab v44)
 
 - **Kein „Training fortsetzen?" mehr.** iOS wirft die PWA beim App-Wechsel gern aus
@@ -294,7 +326,7 @@ Altbestand ohne die neuen Felder).
     push:   { aktiv: false, sub: null },    // sub = PushSubscription.toJSON()
     rehaPush: { aktiv: true, zeit: '08:00' }  // Erinnerung an den Morgen-Check
   },
-  customExercises: [ { id: 'cu-…', name, mg, eq, compound } ],
+  customExercises: [ { id: 'cu-…', name, mg, eq, compound, mgOk? } ],   // mgOk = Zuordnung von Hand bestätigt
   exerciseSettings: { [exId]: { restSec?, notiz?,
                        periode?: { aktiv, basis, saetze, reps, seit } } },   // Overrides pro Übung
                                           // periode = 4-Wochen-Block, `seit` immer ein Montag
@@ -554,6 +586,65 @@ Dort ist die niedrigere Vorgabe der Zweck.
 `kontext` (6. Parameter von `empfehlung()`) liefert `sessionSaetze`, `wochenSaetze`
 und `einheiten`; er kommt aus `coachKontext()` in app.js.
 
+### Satzzahl ist die letzte Stellschraube (ab v45, ersetzt die Bedingungsliste oben)
+
+Auslöser: Mit der v42-Regel bekam fast jede Übung im selben Training „+1 Satz", und
+wer den Vorschlag antippte, bekam sofort den nächsten angeboten, bis fünf erreicht
+waren. Ursache war zweierlei: „Last steht seit zwei Einheiten" traf auch dann zu, wenn
+die **Wiederholungen** stiegen (also ganz normale doppelte Progression), und die
+Bezugsgröße war die **aktuelle** Satzzahl der Karte, die sich durch das Annehmen
+selbst erhöhte.
+
+Studienlage, auf der die neue Regel steht (Bericht „Wenig Sätze oder viele", 12/2026):
+Mehr Sätze bringen mehr Muskel, aber mit stark abnehmendem Ertrag (halbes Volumen
+behält grob 70 %); für das 1RM flacht die Kurve ab etwa fünf Wochensätzen je Übung ab
+(Pelland et al. 2026). Sätze planmäßig zu erhöhen ist bei Trainierten nicht
+verlässlich besser als sie zu halten (Barsuhn et al. 2025; Enes 2024/2025 nur von 22
+Wochensätzen aus). Eine Regel „erst auf fünf Sätze, dann Gewicht" ist nirgends belegt.
+
+`satzZahl()` legt jetzt nur dann **einen** Satz dazu, wenn alles gilt:
+
+- `typ` ist weder `plus` noch `deload`, der Wiederholungsabfall liegt im Band,
+- **echtes Plateau:** über die letzten drei Einheiten (`PLATEAU_EINHEITEN`) gab es
+  weder mehr Last noch mehr Wiederholungen (`fortschritt()` vergleicht Top-Last, bei
+  gleicher Last die Wiederholungssumme),
+- die Satzzahl war in den letzten beiden Einheiten gleich,
+- die Übung hat weniger als `SATZ_PLUS_BIS` (= 4) Sätze — von Hand gesetzte fünf
+  bleiben fünf, der Coach schlägt sie nur nicht mehr vor,
+- `wochenSaetze + 1 ≤ VOLUMEN[mg].ziel` (effizienter Bereich, **direkte** Sätze),
+- kein `kontext.plusSperre`.
+
+**Bezugsgröße ist `kontext.satzStart`:** die Satzzahl beim Trainingsstart, von
+`buildWoExercise` an der Karte eingefroren (`wex.satzStart`, wird nicht in den Verlauf
+geschrieben). Annehmen ändert den Vorschlag deshalb nicht mehr; der Chip bekommt die
+Klasse `steht`, sobald die Karte dem Plan entspricht (`planSteht`).
+
+**Kontingent je Training (`coachPlan()` in app.js):** Die Empfehlungen aller Übungen
+des laufenden Trainings werden in Reihenfolge gerechnet. Höchstens ein Zusatzsatz je
+Muskelgruppe und `PLUS_MAX_TRAINING` (= 2) je Training; außerdem höchstens einer je
+Muskelgruppe und Woche (`plusJuengst()`: in den letzten 7 Tagen hatte eine Übung der
+Gruppe mehr Arbeitssätze als in ihrer Einheit davor). Wer leer ausgeht, bekommt den
+Grund über `plusSperre` in den Hinweis geschrieben.
+
+**Laufender Kraftblock (`blockLage()`):** Solange für eine Übung ein
+Periodisierungsblock läuft, gibt es für die Muskelgruppen, die sie ermüdet
+(`Coach.ermuedungsGruppen`, beim Bankdrücken Brust, Trizeps, Schultern), keinen
+Zusatzsatz. In der Entlastungswoche des Blocks nehmen die Zubringerübungen
+(`ex.mg` plus `Coach.mitMuskeln`) einen Satz heraus (`kontext.blockDeload` →
+`satzMinus: true`). Antippen des Chips streicht dabei nichts, der Plan zeigt nur die
+kleinere Zahl. Fehlt in der Vorwoche die Einheit ganz, hält der Block die Last
+(`periodEmpfehlung`), statt weiterzusteigen.
+
+**Mitarbeit anderer Übungen fließt in keine dieser Regeln ein** (so entschieden am
+10.12.2026). `Coach.volumenZaehlen()` liefert zwar `{ direkt, indirekt, gezaehlt }`,
+aber `indirekt` und `gezaehlt` (direkt + `INDIREKT_ANTEIL` × indirekt) sind reine
+Anzeige für die Wochenübersicht. Dass Bizeps, Trizeps, Gesäß und Unterarme viel
+mitarbeiten, steckt nur als feste, niedrigere Obergrenze in `VOLUMEN`.
+
+Abgedeckt durch `test-saetze.js` (Regeln, Zonen, Wochen-Check) und
+`test-kontingent.js` (Kontingent, Block-Regeln, der Chip-Fehler, direkte Zählweise;
+zieht die Funktionen per Regex aus app.js).
+
 ### Eine Regel für den Gewichtssprung (ab v42)
 
 Vorher bremste ein Satzabfall nur, wenn er **neu** und über **40 %** war. Ein Abfall
@@ -646,8 +737,9 @@ Waden 0–16, Unterarme 0–12 (min 0 = optional, nur Obergrenze geprüft).
 | Halperin et al. 2022 | RIR-Schätzungen nur nahe am Versagen belastbar → RIR-Deckel bei 5, RPE nie Voraussetzung |
 | ACSM Position Stand 2009 | Steigerungsschritt 2–10 % |
 | Pelland et al. 2026, *Sports Med* 56:481–505 | Dosis-Wirkung Wochenvolumen: mehr Sätze = mehr Zuwachs, mit abnehmendem Grenznutzen → Satzzahl ist eine Progressionsachse, aber keine unbegrenzte |
-| Enes et al. 2024, *MSSE* 56(3):553–63 · Enes et al. 2025, *J Sports Sci* 43(4):381–92 | Planmäßiges Satz-Hinzufügen schlägt konstantes Volumen → `satzZahl()` erhöht um einen Satz, im Zwei-Einheiten-Rhythmus |
-| Remmert et al. 2025 (SportRxiv) | Sättigung des Satzvolumens je Einheit (~11 fractional sets je Muskelgruppe) → `SATZ_MAX_UEBUNG = 5` |
+| Enes et al. 2024, *MSSE* 56(3):553–63 · Enes et al. 2025, *J Sports Sci* 43(4):381–92 | Planmäßiges Satz-Hinzufügen brachte kleine Vorteile, aber von 22 Wochensätzen aus → kein Argument für eine Satz-Rampe bei niedrigem Volumen |
+| Barsuhn et al. 2025, *J Appl Physiol* | Gehaltenes Volumen schlug +30 % und +60 % im 1RM, beim Muskel gleichauf → Zusatzsatz nur bei echtem Plateau |
+| Remmert et al. 2026, *Sports Med* | Sättigung des Satzvolumens je Einheit (~11 Sätze je Muskelgruppe für Muskelaufbau, ~2 für Kraft) → `SATZ_SESSION_MAX`, `SATZ_PLUS_BIS = 4`, Kraftziel-Hinweis im Wochen-Check |
 | Chaves et al. 2024, *Int J Sports Med* 45(7):504–10 | Last- und Wiederholungssteigerung gleichwertig (bestätigt Plotkin 2022) |
 | Rhea & Alderman 2004 · Williams et al. 2017 | Periodisierte Programme schlagen nicht-periodisierte in der Maximalkraft → 4-Wochen-Block |
 | Bosquet et al. 2007, *MSSE* 39:1358–65 | Tapering: Umfang senken, Intensität halten → Entlastungswoche bei ~85 % und reduziertem Umfang |
@@ -759,12 +851,37 @@ Gerät sonst (verschlüsselt) Richtung Push-Dienst.
 ## 10. Wochenplan
 
 `S.wochenplan` ordnet Wochentagen (Mo–So) Plan-IDs zu (Tap-Auswahl, leer = Ruhetag).
-Die Analyse summiert die direkten Arbeitssätze aller zugewiesenen Pläne je Muskelgruppe
-und vergleicht gegen `Coach.VOLUMEN`: Balken mit grüner Zielzone, Status
-ok/zu wenig/zu viel, konkrete Handlungsvorschläge („z. B. in ‚Push' (Montag) ergänzen").
-Pro Muskelgruppe zeigt ein „Zusammensetzungs"-Sheet, welche Übungen an welchem Tag wie
-viele Sätze beitragen. Die Startseite zeigt den heutigen Plan; Warnungen erscheinen als
-Badge.
+`wochenplanTage()` ist die gemeinsame Quelle für Zählung, Coach-Check und die
+Zusammensetzungs-Ansicht. Die Startseite zeigt den heutigen Plan; die Zahl der
+Check-Punkte erscheint als Badge.
+
+**Zonen (ab v45).** `Coach.VOLUMEN[mg] = { min, ziel, max, hinweis }` in **direkten**
+Wochensätzen: unter `min` Mindestdosis verfehlt, bis `ziel` effizient, bis `max`
+solide, darüber teuer (`Coach.volumenStufe`). Die Obergrenzen sind die bisherigen;
+neu sind `min` (4, Beine 6) und `ziel`.
+
+**Coach-Check (`Coach.wochenCheck(tage, opts)`, ab v45).** Reine Funktion, liest den
+Plan und gibt Karten zurück; **Pläne ändert sie nie**. Vier Arten von Punkten:
+
+- `viel`: Gruppe über `max` → nennt Übung, Tag und „von n auf m Sätze". Reihenfolge
+  beim Streichen: Isolations- vor Verbundübungen, vollste Einheit zuerst, meiste Sätze
+  zuerst, nie unter zwei Sätze (`CHECK_SATZ_MIN`).
+- `einheit`: mehr als 11 Sätze einer Gruppe an einem Tag (Beine 16, Rücken 12) →
+  Hinweis zum Verteilen.
+- `wenig`: unter `min` → Tag, an dem die Gruppe schon trainiert wird, sonst der Tag
+  mit den wenigsten Sätzen.
+- `kraft`: Übung mit laufendem Block steht nur an einem Tag → „von n auf 3 Sätze" und
+  ein zweiter kurzer Tag mit 2 bis 3 schweren Sätzen.
+
+`opts.geschuetzt` (Muskelgruppen im Reha-Modus) bekommen keine Vorschläge,
+`opts.kraft` (Block-Übungen) sind nie Streichkandidat.
+
+**Mitarbeit als Anzeige.** In der Zeile je Muskelgruppe (`volZeile`) ist die kräftige
+Füllung die direkte Satzzahl. Arbeitet die Gruppe bei anderen Übungen mit
+(`Coach.mitMuskeln`), zeigt ein heller Aufsatz am Balken (`.vol-fill-mit`) plus die
+Zeile „mit Mitarbeit X" den Wert mit halb gezählten indirekten Sätzen. Das
+„Zusammensetzungs"-Sheet (`wp-detail`) trennt beides in zwei Listen. **Der Coach
+rechnet nur mit der direkten Zahl** — die Anzeige ist zum Selbst-Justieren da.
 
 ## 11. Import / Export
 
@@ -834,7 +951,7 @@ Dashboard-Copy-Paste (ohne wrangler/Durable Objects); `worker/` ist die Obermeng
 
 ## 14. Service Worker, Caching, Build
 
-- **sw.js:** `VERSION` (aktuell '23') wird von `build.py --bump` synchron zu den
+- **sw.js:** `VERSION` (aktuell '45') wird von `build.py --bump` synchron zu den
   `?v=N`-Einbindungen gehalten. Precache von 13 Dateien, Strategie strikt cache-first,
   Navigations-Fallback auf `index.html`; neue Version → neuer Cache-Name → alte Caches
   werden beim Aktivieren gelöscht. Dazu `push`- und `notificationclick`-Handler

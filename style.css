@@ -452,6 +452,9 @@ button.prog-chip:active { transform: scale(0.96); }
 .prog-chip-2 { flex-direction: column; align-items: flex-start; gap: 1px; }
 .prog-chip-2 .prog-kopf { font-size: 15px; font-weight: 700; }
 .prog-chip-2 .prog-plan { font-size: 13px; font-weight: 600; opacity: 0.78; font-variant-numeric: tabular-nums; }
+/* Die Vorgabe steht schon in den Sätzen: Haken davor, damit „übernommen" sichtbar
+   ist und niemand ein zweites Mal tippt, um sicherzugehen. */
+.prog-chip.steht .prog-plan::before { content: '✓ '; }
 .prog-row { display: flex; align-items: center; gap: var(--sp-2); flex-wrap: wrap; margin: 0 0 var(--sp-2); }
 
 /* Satzzeile — das dichteste und meistberührte Element der App.
@@ -943,9 +946,30 @@ circle.chart-dot { stroke: var(--card); stroke-width: 2; }
 .vol-bar { position: relative; height: 10px; border-radius: 5px; background: var(--card-2); margin-top: var(--sp-2); overflow: hidden; }
 .vol-zone { position: absolute; top: 0; bottom: 0; background: var(--green-soft); }
 .vol-fill { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 4px; min-width: 3px; }
+/* Heller Aufsatz hinter der Füllung: direkte Sätze plus halb gezählte
+   Mitarbeit aus anderen Übungen. Reine Anzeige — der Coach rechnet nur mit
+   der kräftigen Füllung davor. */
+.vol-fill.vol-fill-mit { background: var(--text-2); opacity: 0.38; }
+.vol-mit { display: flex; align-items: baseline; gap: 6px; font-size: 13px; color: var(--text-2); margin-top: 3px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.vol-mit b { color: var(--text); font-weight: 700; }
+.vol-mit-punkt { width: 8px; height: 8px; border-radius: 2px; background: var(--text-2); opacity: 0.55; flex-shrink: 0; transform: translateY(-1px); }
 .vol-fill.s-ok { background: var(--green); }
 .vol-fill.s-wenig { background: var(--orange); }
 .vol-fill.s-viel { background: var(--red); }
+/* Marke am Ende des effizienten Bereichs: Bis hierher zahlt sich jeder Satz gut
+   aus, dahinter flacht der Zuwachs ab. */
+.vol-marke { position: absolute; top: 0; bottom: 0; width: 2px; margin-left: -1px; background: var(--green-ink); opacity: 0.55; }
+/* Coach-Check im Wochenplan: eine Karte je Vorschlag — was, wo genau, warum. */
+.check-karte { padding: var(--sp-3) var(--sp-4); }
+.check-kopf { margin-bottom: 6px; }
+.check-karte .diff-zeile { font-weight: 600; }
+.check-text { margin-top: 6px; }
+/* Zuordnung prüfen: eine Zeile je eigener Übung, Name antippbar, Aktionen darunter. */
+.zu-karte { padding: 4px var(--sp-4); }
+.zu-zeile { padding: var(--sp-2) 0; position: relative; }
+.zu-zeile + .zu-zeile::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 1px; background: var(--sep); }
+.zu-name { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; width: 100%; min-height: 44px; justify-content: center; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; }
+.zu-aktionen { display: flex; gap: var(--sp-2); flex-wrap: wrap; margin: 4px 0 2px; }
 .vol-status { font-size: 13px; margin-top: 7px; font-weight: 600; line-height: 1.4; }
 .st-ok { color: var(--green-ink); }
 .st-wenig { color: var(--orange-ink); }
