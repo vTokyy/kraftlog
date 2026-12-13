@@ -38,7 +38,7 @@ iPhone-Version (eigenständig, ohne Claude):
 Aufbau:
   index.html        Grundgerüst, Tab-Bar, Timer-Bar, lädt alle Skripte
   style.css         Apple-Look (hell/dunkel)
-  exercises.js      Übungsdatenbank (77 Übungen) — hier neue Übungen ergänzen
+  exercises.js      Übungsdatenbank (89 Übungen) — hier neue Übungen ergänzen
   charts.js         SVG-Charts (ohne Fremdbibliotheken)
   timer.js          Piepton/Vibration für den Pausen-Timer
   app.js            Die eigentliche App (State, Views, PR-Logik, Export/Import)

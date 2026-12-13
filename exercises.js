@@ -1,6 +1,8 @@
 /* ===== Kraftlog — Übungsdatenbank =====
  * Übung: { id, name, mg (Muskelgruppe), eq (Equipment), compound (Grundübung → 180 s Standardpause),
- *          bw (Körpergewichtsübung → Zusatzgewicht wird getrackt, 0 kg erlaubt), hint (optionaler UI-Hinweis) }
+ *          bw (Körpergewichtsübung → Zusatzgewicht wird getrackt, 0 kg erlaubt), hint (optionaler UI-Hinweis),
+ *          ohneVolumen (Sprünge, Vorbereitung: zählt nicht als Arbeitssatz im Wochenvolumen),
+ *          iso (Halteübung: die Sekunden im Wdh.-Feld sind die Belastungszeit) }
  * Eigene Übungen des Nutzers leben im State (customExercises) mit id-Präfix 'cu-'.
  */
 window.KRAFTLOG_MUSKELGRUPPEN = ['Brust', 'Rücken', 'Schultern', 'Bizeps', 'Trizeps', 'Beine', 'Gesäß', 'Bauch/Core', 'Waden', 'Unterarme'];
@@ -78,12 +80,31 @@ window.KRAFTLOG_EXERCISES = [
   { id: 'beinbeuger-sitzend',     name: 'Beinbeuger (sitzend)',                mg: 'Beine',      eq: 'Maschine',      compound: false },
   { id: 'adduktion',              name: 'Adduktion (Maschine)',                mg: 'Beine',      eq: 'Maschine',      compound: false },
 
+  /* ---------- Beine: Athletik und Knie (ab v47) ----------
+     Sprünge, Schlitten und Halteübungen werden nicht über Gewicht × Wiederholungen
+     gesteuert. Der `hint` sagt, was ins Wdh.-Feld gehört, und hält den Coach heraus
+     (siehe progressionFor): gesteigert wird hier über Stufen, von Hand.
+     Das gilt auch für das einbeinige RDL: Im Reha-Modus bekäme es sonst das
+     Wiederholungsziel der Reha-Stufe (10–15), das für die Kniesehne gedacht ist
+     und zu einer hüftdominanten Balance-Übung mit 8 Wdh. pro Seite nicht passt. */
+  { id: 'rdl-einbeinig',          name: 'Einbeiniges Rumänisches Kreuzheben',  mg: 'Beine',      eq: 'Kurzhantel',    compound: true,  hint: 'Wdh. pro Seite — steigern über Stufen' },
+  { id: 'nordic-curl',            name: 'Nordic Hamstring Curl',               mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, hint: 'Steigern über Stufen, nicht über Gewicht' },
+  { id: 'copenhagen-plank',       name: 'Copenhagen Plank',                    mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, hint: 'Wdh. pro Seite — steigern über Stufen' },
+  { id: 'schlitten-rueckwaerts',  name: 'Schlitten rückwärts ziehen',          mg: 'Beine',      eq: 'Maschine',      compound: true,  hint: 'Meter ins Wdh.-Feld eintragen' },
+  { id: 'beinstrecker-iso',       name: 'Beinstrecker (Isometrie)',            mg: 'Beine',      eq: 'Maschine',      compound: false, iso: true, hint: 'Sekunden ins Wdh.-Feld eintragen' },
+  { id: 'pogos',                  name: 'Pogos',                               mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Sprünge ins Wdh.-Feld eintragen' },
+  { id: 'box-jump',               name: 'Box Jump (runtersteigen)',            mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Sprünge ins Wdh.-Feld eintragen' },
+  { id: 'lateral-bound',          name: 'Lateral Bound & Stick',               mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Sprünge pro Seite ins Wdh.-Feld' },
+  { id: 'knee-to-wall',           name: 'Knee-to-Wall',                        mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Wdh. pro Seite — Abstand Zehen–Wand in die Notiz' },
+  { id: 'rad-locker',             name: 'Rad locker (Aufwärmen)',              mg: 'Beine',      eq: 'Maschine',      compound: false, bw: true, ohneVolumen: true, hint: 'Minuten ins Wdh.-Feld eintragen' },
+
   /* ---------- Gesäß ---------- */
   { id: 'hip-thrusts',            name: 'Hip Thrusts',                         mg: 'Gesäß',      eq: 'Langhantel',    compound: true  },
   { id: 'glute-bridge',           name: 'Glute Bridge',                        mg: 'Gesäß',      eq: 'Körpergewicht', compound: false, bw: true },
   { id: 'glute-kickbacks',        name: 'Glute-Kickbacks am Kabel',            mg: 'Gesäß',      eq: 'Kabelzug',      compound: false },
   { id: 'abduktion',              name: 'Abduktion (Maschine)',                mg: 'Gesäß',      eq: 'Maschine',      compound: false },
   { id: 'hueftstrecken-kabel',    name: 'Hüftstrecken am Kabel',               mg: 'Gesäß',      eq: 'Kabelzug',      compound: false },
+  { id: 'miniband-walks',         name: 'Mini-Band Walks (seitlich + Monster)', mg: 'Gesäß',     eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Schritte pro Richtung ins Wdh.-Feld' },
 
   /* ---------- Bauch/Core ---------- */
   { id: 'crunches',               name: 'Crunches',                            mg: 'Bauch/Core', eq: 'Körpergewicht', compound: false, bw: true },
@@ -98,6 +119,7 @@ window.KRAFTLOG_EXERCISES = [
   { id: 'wadenheben-stehend',     name: 'Wadenheben (stehend)',                mg: 'Waden',      eq: 'Maschine',      compound: false },
   { id: 'wadenheben-sitzend',     name: 'Wadenheben (sitzend)',                mg: 'Waden',      eq: 'Maschine',      compound: false },
   { id: 'wadenheben-beinpresse',  name: 'Wadenheben an der Beinpresse',        mg: 'Waden',      eq: 'Maschine',      compound: false },
+  { id: 'tibialis-raises',        name: 'Tibialis Raises',                     mg: 'Waden',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Vorbereitung — steigern über Stufen' },
 
   /* ---------- Unterarme ---------- */
   { id: 'handgelenk-curls',       name: 'Handgelenk-Curls',                    mg: 'Unterarme',  eq: 'Langhantel',    compound: false },

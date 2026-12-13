@@ -1,6 +1,6 @@
 # Kraftlog — Aufbau und Architektur
 
-Stand: Dezember 2026 (App-Version v46; die Abschnitte tragen jeweils „ab vNN"). Kraftlog ist ein Krafttraining- und Lauf-Tracker mit
+Stand: Dezember 2026 (App-Version v47; die Abschnitte tragen jeweils „ab vNN"). Kraftlog ist ein Krafttraining- und Lauf-Tracker mit
 Fokus auf progressivem Overload: Gewicht, Wiederholungen, Sätze, echte Satzpausen, RPE,
 PRs, evidenzbasierte Steigerungsvorschläge, Wochenplan mit Volumen-Analyse, Strong-Import,
 Strava-Anbindung und Push-Weckruf am Pausenende. Sprache der Oberfläche: Deutsch.
@@ -44,12 +44,12 @@ Quellcode: `~/Desktop/Kraftlog-Quellcode/` (eigenes Git-Repo).
 |---|---|---|
 | `index.html` | 67 | Gerüst: einziger Render-Container `<main id="view">`, feste Timer-Bar, Tab-Bar (5 Tabs), Bottom-Sheet, Toast/Konfetti, Rücksprung-Button, Querformat-Sperre. Lädt die Skripte mit Cache-Buster `?v=23` in fester Reihenfolge. |
 | `style.css` | 1780 | Design-Tokens als CSS-Variablen, dreifache Dark/Light-Mechanik, Safe-Area, Blur-Tab-Bar, max-width 560 px. |
-| `exercises.js` | 106 | Statische Übungsdatenbank: **77 Übungen**, 10 Muskelgruppen, 7 Equipment-Typen. |
+| `exercises.js` | 128 | Statische Übungsdatenbank: **89 Übungen**, 10 Muskelgruppen, 7 Equipment-Typen. Ab v47 mit Athletik-Übungen (Sprünge, Schlitten, Halte- und Stufen-Übungen), siehe Abschnitt 9d. |
 | `icons.js` | 63 | SVG-Übungskacheln: Hintergrundfarbe = Muskelgruppe (10 Farben), Piktogramm = Equipment. |
-| `coach.js` | 1353 | Evidenzbasiertes Offline-Regelwerk: Pausen, Rep-Bereiche, Laststeigerung, **Satzzahl**, Deload, Wochenvolumen-Ziele, Reha-Modus, **4-Wochen-Periodisierung**. Jede Empfehlung trägt einen vollständigen Satzplan (kg und Wdh. je Arbeitssatz) plus Umsetzungsschritte. |
+| `coach.js` | 1822 | Evidenzbasiertes Offline-Regelwerk: Pausen, Rep-Bereiche, Laststeigerung, **Satzzahl**, Deload, Wochenvolumen-Ziele, Reha-Modus, **4-Wochen-Periodisierung**. Jede Empfehlung trägt einen vollständigen Satzplan (kg und Wdh. je Arbeitssatz) plus Umsetzungsschritte. |
 | `charts.js` | 127 | Handgerollte SVG-Charts (`lineChart`, `barChart`), Farben nur über CSS-Variablen → Dark Mode automatisch. |
 | `timer.js` | 174 | Signal-Primitiven: Gong als Pausenende-Signal (Undertaker-Bell, MP3-Data-URI), WebAudio-Glocke als Rückfall, eingebettete WAV-Töne, Audio Session API, Vibration. |
-| `app.js` | 5526 | Die gesamte App-Engine (State, Rendering, Workout-Maschine, Import/Export, Strava, Push). |
+| `app.js` | 6178 | Die gesamte App-Engine (State, Rendering, Workout-Maschine, Import/Export, Strava, Push). |
 | `sw.js` | 68 | Service Worker: Precache (13 Dateien), cache-first, Push-Handler. |
 | `manifest.webmanifest` | 17 | PWA-Manifest (standalone, portrait, Icons inkl. maskable). |
 | `build.py` | 129 | Build: `.app` befüllen, Single-File-Artifact bauen, `--bump` synchronisiert `?v=N` und SW-Version, CSP-Sanity-Checks. |
@@ -216,7 +216,7 @@ Abgedeckt durch `test-pr-edit.js` (10 Fälle inkl. PR-Ketten und Aufwärmsätzen
 Im Übungsmenü des laufenden Trainings (`wo-ex-menu`) gibt es „Umbenennen…"
 (`wo-ex-umbenennen` → `wo-ex-umbenennen-save`). Umbenennen heißt hier: **ab jetzt als
 eigene Übung weiterführen**. Es entsteht ein Eintrag in `S.customExercises`
-(`eq`, `compound`, `bw`, `hint` von der alten Übung geerbt, Muskelgruppe im Dialog
+(`eq`, `compound`, `bw`, `hint`, `ohneVolumen`, `iso` von der alten Übung geerbt, Muskelgruppe im Dialog
 wählbar, `mgOk: true`), und die Karte wechselt ihre `exId`. Sätze, Gewichte und Haken
 der Karte bleiben, die alte Übung behält ihren Verlauf unverändert.
 
@@ -584,7 +584,8 @@ Steigerungsschritt. Dann wird über **Wiederholungen** gesteigert, und
 trägt. Das war die Ursache der unbrauchbaren Vorschläge bei leichten Übungen.
 
 Zeit-/Strecken-Übungen (Plank, Farmer's Walk) sind per `hint` ausgenommen
-(„Manuell steigern").
+(„Manuell steigern"). Ab v47 gilt dasselbe für Sprünge und Stufen-Übungen, siehe
+Abschnitt 9d.
 
 ### Satzzahl und Satzvorgabe (ab v42)
 
@@ -963,6 +964,52 @@ Frauen") — die Daten der Arbeitsgruppe wurden als unplausibel beanstandet.
 Alles andere ist identisch. `test-neele.js` deckt alle fünf Punkte ab, einschließlich
 „Daten bleiben erhalten" und „Modus aus = Verhalten wie vorher".
 
+## 9d. Athletik-Übungen (ab v47)
+
+Anlass war ein Knie-Athletikplan mit Sprüngen, Schlitten, Halteübungen und
+Stufen-Leitern. Kraftlog rechnet überall in Gewicht × Wiederholungen; diese Übungen
+passen in das Raster nur über das Wdh.-Feld (Sekunden, Meter, Sprünge), und der Coach
+darf dort nicht mitrechnen. Zwölf neue Katalog-Einträge, drei Kennzeichen:
+
+| Kennzeichen | Bedeutung | Wirkung |
+|---|---|---|
+| `hint` (gab es schon) | Im Wdh.-Feld steht keine klassische Wiederholung, oder die Übung wird über Stufen gesteigert | `progressionFor` liefert „Manuell steigern", auch im Reha-Modus; keine Tonnage (`zaehltTonnage`); keine Sehnenzeit |
+| `ohneVolumen` (neu) | Sprünge und Vorbereitung: Qualität statt Ermüdung | 0 Sätze in `wochenplanTage` (damit raus aus Volumen, Coach-Check, Zusammensetzung) und in `weeklyStats` |
+| `iso` (neu) | Halteübung, Sekunden im Wdh.-Feld | `Coach.rehaTut(ws, ex)` zählt die Sekunden 1:1 statt Wdh. × 6 s |
+
+| Übung | `hint` | `ohneVolumen` | `iso` |
+|---|---|---|---|
+| Pogos, Box Jump, Lateral Bound & Stick | Sprünge | ja | |
+| Knee-to-Wall, Mini-Band Walks, Tibialis Raises, Rad locker | Vorbereitung | ja | |
+| Schlitten rückwärts ziehen | Meter | | |
+| Beinstrecker (Isometrie) | Sekunden | | ja |
+| Nordic Hamstring Curl, Copenhagen Plank, einbeiniges RDL | Stufen | | |
+
+Entscheidungen, die nicht selbstverständlich sind:
+
+- **Einbeiniges RDL trägt einen `hint`**, obwohl es eine normale Gewichtsübung ist. Im
+  Reha-Modus bekäme es sonst das Wiederholungsziel der Reha-Stufe (10–15), das für die
+  Kniesehne gedacht ist. Der Vorschlag widerspräche dem Plan (8 pro Seite, Steigerung
+  über Stufen). Der Preis: Seine Tonnage zählt nicht mit.
+- **Schlitten und Isometrie zählen als Arbeitssätze**, Sprünge nicht. Der Schlitten ist
+  echte Quadrizeps-Arbeit bis RPE 8; bei Sprüngen ist Ermüdung ausdrücklich nicht das Ziel.
+- **Tonnage ohne `hint`-Übungen** (`workoutVolume`, `weeklyStats`, Abschluss-Sheet):
+  80 kg Schlitten × 20 m wären 1,6 t, die es nicht gibt. Das betrifft auch Plank und
+  Farmer's Walk, die vorher mitgezählt wurden.
+- **Schmerz-Abfrage nur nach einem Arbeitssatz** (`checkSet`): Eine Übung, die nur aus
+  Aufwärmsätzen besteht (lockeres Rad), hat keinen offenen Arbeitssatz. Die alte
+  Bedingung war dort sofort wahr und fragte nach dem Einrollen nach dem Knie.
+- **Karte entrümpelt:** Der Coach-Chip heißt bei `hint`-Übungen nur noch „Manuell
+  steigern" (der Hinweis steht direkt darüber), und „such dir ein Gewicht" entfällt.
+- **Keine Supersätze.** Der Plan führt die Partner hintereinander; die zweite Übung
+  bekommt ein kurzes Pausenziel, weil sie in der Pause der ersten läuft.
+- **Stufen sind Text**, keine Logik: Sie stehen als Übungs-Notiz auf der Karte und
+  werden von Hand hochgestellt. Die Schmerzampel und der Morgen-Check kommen
+  unverändert aus dem Reha-Modus (Abschnitt 9b).
+
+`test-athletik.js` deckt Katalog, Coach-Ausnahme, Volumen, Tonnage, Sehnenzeit und den
+Plan-Import ab.
+
 ## 10. Wochenplan
 
 `S.wochenplan` ordnet Wochentagen (Mo–So) Plan-IDs zu (Tap-Auswahl, leer = Ruhetag).
@@ -1006,7 +1053,24 @@ rechnet nur mit der direkten Zahl** — die Anzeige ist zum Selbst-Justieren da.
   (`kraftlog-backup`); „Backup wiederherstellen" tauscht Stand und Backup (= Undo).
 - **Pläne-Sharing:** eigenes Dateiformat `typ: 'kraftlog-plaene'` (ausgewählte Pläne +
   referenzierte eigene Übungen); beim Import werden Übungen per Namensgleichheit
-  remappt, Duplikate übersprungen.
+  remappt.
+  **Ab v47 in zwei Schritten:** Hat der Nutzer schon Pläne, zeigt `planImportSheet()`
+  je Plan der Datei eine Auswahl: neu anlegen, einen bestehenden **ersetzen**, an einen
+  bestehenden **anhängen** oder überspringen. Voreingestellt ist immer die Wahl, die
+  nichts Bestehendes anfasst (bei gleichem Namen: überspringen, wie bis v46).
+  `planImportAnwenden(obj, wahl)` ist die reine Datenarbeit dahinter:
+  - *Ersetzen* tauscht nur `exercises`. `id`, Name und `createdAt` bleiben, damit
+    Wochenplan und Verlauf weiter auf denselben Plan zeigen.
+  - *Anhängen* hängt hinten an und überspringt Übungen, die der Plan schon enthält
+    (eine Übung steht je Plan nur einmal, der Verlauf sucht je Übung).
+  - Vor Ersetzen oder Anhängen wird der ganze Stand als Backup gesichert
+    (`kraftlog-backup`, „Backup wiederherstellen" unter Daten).
+  - Ein Plan, aus dem gerade trainiert wird, bleibt unverändert.
+  - Optionales Feld `notizen: { exId: text }` in der Datei: Übungs-Notizen
+    (Ausführung, Tempo, Stufen) für `exerciseSettings[exId].notiz`. Gesetzt wird nur,
+    wo noch keine eigene Notiz steht, und nur für Übungen der übernommenen Pläne.
+    Der Export schreibt das Feld nicht: Eigene Notizen sind persönlich.
+  Ohne eigene Pläne wird wie bisher direkt angelegt.
 - **Strong-Import** (CSV der Strong-App, deutsche **und** englische Header, `;`/`,`,
   quote-fähiger Parser): zwei Modi — **Verlauf** (Workouts + Läufe, deterministische
   IDs machen Re-Importe idempotent) und **Pläne** (aus der jeweils neuesten Einheit

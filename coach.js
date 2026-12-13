@@ -1596,14 +1596,20 @@ window.KraftlogCoach = (function () {
      Nur Sätze im HSR-Lastbereich zählen — leichte Sätze erzeugen die nötige
      Sehnendehnung nicht (Arampatzis et al. 2020). Als Näherung: mindestens
      70 % der schwersten Last der Einheit. */
-  function rehaTut(ws) {
+  /* `ex` (optional, ab v47): Bei Halteübungen (`iso`) stehen im Wdh.-Feld schon
+     Sekunden, sie zählen 1:1. Alle anderen Übungen mit `hint` (Sprünge, Schlitten,
+     Stufen-Übungen) zählen gar nicht: Dort ist das Wdh.-Feld keine Zahl langsamer
+     Wiederholungen, 10 Pogos sind keine 60 s Sehnendehnung. */
+  function rehaTut(ws, ex) {
     if (!ws || !ws.length) return 0;
+    if (ex && ex.hint && !ex.iso) return 0;
+    const proWdh = (ex && ex.iso) ? 1 : REHA_TEMPO_SEK;
     const top = topSatz(ws);
     const schwelle = (top && top.kg > 0) ? top.kg * 0.7 : 0;
     return ws.reduce((sum, s) => {
       if (!(s.reps > 0)) return sum;
       if (schwelle > 0 && (s.kg || 0) < schwelle) return sum;
-      return sum + s.reps * REHA_TEMPO_SEK;
+      return sum + s.reps * proWdh;
     }, 0);
   }
 

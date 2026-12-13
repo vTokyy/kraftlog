@@ -407,9 +407,18 @@ function e1rmOf(kg, reps) {
   return reps === 1 ? kg : kg * (1 + reps / 30);
 }
 function setVolume(s) { return (s.kg || 0) * (s.reps || 0); }
+/* Tonnage ist Gewicht × Wiederholungen. Bei Übungen mit `hint` steht im Wdh.-Feld
+   Zeit, Strecke oder eine Sprungzahl: 80 kg Schlitten × 20 m wären 1,6 t, die es
+   nicht gibt. Solche Übungen bleiben aus jeder Tonnage-Summe heraus. */
+function zaehltTonnage(ex) {
+  return !(ex && ex.hint);
+}
 function workoutVolume(w) {
   let v = 0;
-  w.exercises.forEach(we => workingSets(we).forEach(s => { v += setVolume(s); }));
+  w.exercises.forEach(we => {
+    if (!zaehltTonnage(exById(we.exId))) return;
+    workingSets(we).forEach(s => { v += setVolume(s); });
+  });
   return v;
 }
 function workoutSetCount(w) {
@@ -822,8 +831,12 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
      die Wiederholungs-Logik würde Unsinn empfehlen. */
   if (ex.hint) {
     return {
-      typ: 'neu', text: 'Manuell steigern — ' + ex.hint,
-      grund: 'Diese Übung wird über Zeit bzw. Strecke gemessen (Eintrag im Wdh.-Feld). Die automatische Gewichts-/Wiederholungs-Logik greift hier bewusst nicht — steigere Dauer bzw. Strecke schrittweise um ~5–10 %.'
+      /* Der Hinweis selbst steht auf der Karte direkt unter dem Namen, er muss
+         hier nicht ein zweites Mal stehen. */
+      typ: 'neu', text: 'Manuell steigern',
+      grund: 'Diese Übung läuft nicht über Gewicht mal Wiederholungen: Im Wdh.-Feld stehen Zeit, Strecke oder Sprünge, oder sie wird über Stufen gesteigert. ' +
+        'Die automatische Gewichts- und Wiederholungs-Logik greift hier bewusst nicht. Steigere Dauer oder Strecke in Schritten von etwa 5 bis 10 %, ' +
+        'bei Stufen-Übungen nach deinem Stufenplan (steht in der Übungs-Notiz, wenn du einen hinterlegt hast).'
     };
   }
   const coachAn = S.settings.coach !== false;
@@ -1023,7 +1036,7 @@ function rehaTutWocheSek(mg) {
     (w.exercises || []).forEach(wex => {
       const ex = exById(wex.exId);
       if (!ex || ex.mg !== mg) return;
-      sek += Coach.rehaTut(workingSets(wex));
+      sek += Coach.rehaTut(workingSets(wex), ex);
     });
   };
   S.workouts.filter(w => w.startedAt >= ab).forEach(zaehle);
@@ -1354,12 +1367,14 @@ function weeklyStats(n) {
       if (w.startedAt < start || w.startedAt >= end) continue;
       e.workouts++;
       for (const wex of w.exercises) {
-        const mg = exById(wex.exId).mg;
+        const ex = exById(wex.exId);
+        const mg = ex.mg;
+        /* Sprünge und Vorbereitung sind keine Arbeitssätze; kg × Sekunden oder
+           kg × Meter ist keine Tonnage (siehe zaehltTonnage). */
+        const alsSatz = !ex.ohneVolumen, alsTonnage = zaehltTonnage(ex);
         for (const s of workingSets(wex)) {
-          e.saetze[mg] = (e.saetze[mg] || 0) + 1;
-          e.tonnage[mg] = (e.tonnage[mg] || 0) + setVolume(s);
-          e.saetzeGesamt++;
-          e.tonnageGesamt += setVolume(s);
+          if (alsSatz) { e.saetze[mg] = (e.saetze[mg] || 0) + 1; e.saetzeGesamt++; }
+          if (alsTonnage) { e.tonnage[mg] = (e.tonnage[mg] || 0) + setVolume(s); e.tonnageGesamt += setVolume(s); }
         }
       }
     }
@@ -1724,7 +1739,13 @@ function wochenplanTage() {
     if (!tpl) continue;
     out.push({
       tag, label: WP_LABEL[tag], plan: tpl.name,
-      uebungen: tpl.exercises.map(it => ({ ex: exById(it.exId), saetze: it.sets.filter(s => !s.warmup).length }))
+      /* `ohneVolumen` (Sprünge, Vorbereitung): Qualität statt Ermüdung, kein
+         Arbeitssatz im Sinn des Wochenvolumens. Mit 0 Sätzen fällt die Übung
+         aus Zählung, Coach-Check und Zusammensetzungs-Ansicht heraus. */
+      uebungen: tpl.exercises.map(it => {
+        const ex = exById(it.exId);
+        return { ex, saetze: ex.ohneVolumen ? 0 : it.sets.filter(s => !s.warmup).length };
+      })
     });
   }
   return out;
@@ -1903,7 +1924,9 @@ function renderExCard(wex, xi, progVorab) {
     const avg = pausen.length ? ' · ⌀ Pause ' + fmtMinSek(pausen.reduce((a, b) => a + b, 0) / pausen.length) : '';
     h += '<div class="lastmal">Letztes Mal (' + relTage(last.w.startedAt) + '): <b>' +
       ws.map(s => fmtKg(s.kg) + '×' + s.reps).join(' · ') + '</b>' + avg + '</div>';
-  } else {
+  } else if (!ex.hint) {
+    /* Bei Zeit-, Strecken- und Sprung-Übungen gibt es kein Gewicht zu suchen;
+       dort sagen Hinweis und Übungs-Notiz, was zu tun ist. */
     h += '<div class="lastmal">Erste Einheit mit dieser Übung — such dir ein Gewicht, mit dem du die Wiederholungen sauber schaffst.</div>';
   }
   const prog = progVorab || progressionFor(wex.exId, wex.repMin, wex.repMax, wex);
@@ -2304,8 +2327,11 @@ function checkSet(xi, si) {
      genau einmal nach dem Schmerzwert — direkt nach der Übung, weil die
      Erinnerung daran schon eine Übung später unbrauchbar ist. Nur, wenn für
      heute noch nichts eingetragen wurde; korrigieren geht über die Zeile in
-     der Übungskarte. */
-  if (rehaExAktiv(ex) && rehaHeuteWert(ex.mg, wex.exId) == null &&
+     der Übungskarte.
+     Der abgehakte Satz muss selbst ein Arbeitssatz sein (ab v47): Bei einer
+     Übung, die nur aus Aufwärmsätzen besteht (lockeres Rad, Knee-to-Wall), gibt
+     es keinen offenen Arbeitssatz, also wäre die Bedingung sonst sofort wahr. */
+  if (!s.warmup && rehaExAktiv(ex) && rehaHeuteWert(ex.mg, wex.exId) == null &&
       !wex.sets.some(s2 => s2.done !== true && !s2.warmup)) {
     setTimeout(() => rehaSchmerzSheet(ex.mg, wex.exId), 350);
   }
@@ -3800,12 +3826,76 @@ function exportPlaene(ids) {
       '<textarea class="input" style="min-height:150px" readonly data-action="ta-select">' + esc(json) + '</textarea>');
   }
 }
+/* Plan-Import in zwei Schritten (ab v47).
+   Bis v46 wurde ein Plan, dessen Name schon existiert, stumm übersprungen: Eine
+   Datei konnte einen bestehenden Plan also nie ändern. Jetzt entscheidet der
+   Nutzer je Plan: neu anlegen, einen bestehenden ERSETZEN (id, Name und Platz im
+   Wochenplan bleiben, nur die Übungen werden getauscht), an einen bestehenden
+   ANHÄNGEN oder überspringen. Voreingestellt ist immer die Wahl, die nichts
+   Bestehendes anfasst. */
+let planImport = null;   // { obj, plaene } zwischen Datei-Auswahl und Bestätigung
+function planImportPlaene(obj) {
+  return obj.templates.filter(t => t && t.name && String(t.name).trim() && Array.isArray(t.exercises));
+}
 function importPlaene(text) {
   let obj;
   try { obj = JSON.parse(text); } catch (e) { showToast('Ungültiges JSON'); return; }
   if (!obj || obj.typ !== 'kraftlog-plaene' || !Array.isArray(obj.templates)) {
     showToast('Keine Kraftlog-Plan-Datei');
     return;
+  }
+  const plaene = planImportPlaene(obj);
+  if (!plaene.length) { showToast('Die Datei enthält keine Pläne'); return; }
+  /* Ohne eigene Pläne gibt es nichts zu entscheiden: direkt anlegen. */
+  if (!S.templates.length) {
+    planImportFertig(planImportAnwenden(obj, plaene.map(() => 'neu')));
+    return;
+  }
+  planImport = { obj, plaene };
+  planImportSheet();
+}
+/* Auswahl je Plan der Datei. Werte: 'neu' | 'skip' | 'ersetzen:<planId>' | 'anhaengen:<planId>'. */
+function planImportSheet() {
+  const pi = planImport;
+  if (!pi) return;
+  let h = '<div class="sheet-title">Pläne importieren</div>' +
+    '<div class="sheet-sub">Wähle je Plan, was passieren soll. „Ersetzen" tauscht nur die Übungen aus: Name und Platz im Wochenplan bleiben. ' +
+    'Vor dem Ersetzen oder Anhängen wird der aktuelle Stand als Backup gesichert.</div>';
+  pi.plaene.forEach((t, i) => {
+    const name = String(t.name).trim();
+    const gleich = S.templates.find(x => x.name.trim().toLowerCase() === name.toLowerCase());
+    /* Der gleichnamige Plan steht in beiden Gruppen oben: Er ist fast immer gemeint. */
+    const ziele = S.templates.slice().sort((x, y) => (y === gleich ? 1 : 0) - (x === gleich ? 1 : 0));
+    const gruppe = (wert, titel, wort) => '<optgroup label="' + titel + '">' +
+      ziele.map(z => '<option value="' + wert + ':' + esc(z.id) + '">' + wort + ' „' + esc(z.name) + '"</option>').join('') + '</optgroup>';
+    h += '<div class="form-row"><label>' + esc(name) + ' · ' + t.exercises.length + ' Übungen</label>' +
+      '<select class="input" data-planimp="' + i + '" aria-label="Was mit ' + esc(name) + ' passieren soll">' +
+      (gleich
+        ? '<option value="skip">Überspringen („' + esc(gleich.name) + '" gibt es schon)</option>'
+        : '<option value="neu">Als neuen Plan anlegen</option><option value="skip">Überspringen</option>') +
+      gruppe('ersetzen', 'Bestehenden Plan ersetzen', 'Ersetzt') +
+      gruppe('anhaengen', 'An bestehenden Plan anhängen', 'Anhängen an') +
+      '</select></div>';
+  });
+  h += '<div class="sheet-actions"><button class="btn btn-primary" data-action="tpl-import-anwenden">Importieren</button>' +
+    '<button class="btn" data-action="sheet-close">Abbrechen</button></div>';
+  openSheet(h);
+}
+/* Führt den Import aus und gibt zurück, was passiert ist. Reine Datenarbeit, keine
+   Oberfläche, damit der Test sie direkt aufrufen kann.
+   `wahl[i]` gehört zum i-ten gültigen Plan der Datei (planImportPlaene). */
+function planImportAnwenden(obj, wahl) {
+  const erg = { angelegt: [], ersetzt: [], angehaengt: [], uebersprungen: [], laeuft: [], doppelt: 0, notizen: 0 };
+  const plaene = planImportPlaene(obj);
+  const w = plaene.map((t, i) => (wahl && wahl[i]) || 'skip');
+  if (w.every(x => x === 'skip')) {
+    plaene.forEach(t => erg.uebersprungen.push(String(t.name).trim()));
+    return erg;
+  }
+  /* Ersetzen und Anhängen ändern bestehende Pläne: vorher den ganzen Stand sichern,
+     „Backup wiederherstellen" unter Daten macht es rückgängig. */
+  if (w.some(x => /^(ersetzen|anhaengen):/.test(x))) {
+    try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { }
   }
   /* Mitgelieferte eigene Übungen anlegen bzw. per Name auf vorhandene umleiten */
   const remap = {};
@@ -3821,24 +3911,73 @@ function importPlaene(text) {
       compound: !!c.compound
     });
   });
-  const angelegt = [], uebersprungen = [];
+  const benutzt = new Set();   // Übungen der wirklich übernommenen Pläne, für die Notizen
   let n = 0;
-  obj.templates.forEach(t => {
-    if (!t || !t.name || !Array.isArray(t.exercises)) return;
+  plaene.forEach((t, i) => {
     const name = String(t.name).trim();
-    if (S.templates.some(x => x.name.trim().toLowerCase() === name.toLowerCase())) { uebersprungen.push(name); return; }
     const exs = t.exercises
       .filter(it => it && it.exId)
       .map(it => normalizeTplExercise({ exId: remap[it.exId] || String(it.exId), restSec: it.restSec, sets: it.sets }))
       .filter(it => it.sets.length && allExercises().some(e => e.id === it.exId));
-    if (!exs.length) return;
-    S.templates.push({ id: 't-import-' + Date.now() + '-' + (++n), name, createdAt: Date.now(), exercises: exs });
-    angelegt.push(name);
+    if (w[i] === 'skip' || !exs.length) { erg.uebersprungen.push(name); return; }
+    if (w[i] === 'neu') {
+      if (S.templates.some(x => x.name.trim().toLowerCase() === name.toLowerCase())) { erg.uebersprungen.push(name); return; }
+      S.templates.push({ id: 't-import-' + Date.now() + '-' + (++n), name, createdAt: Date.now(), exercises: exs });
+      erg.angelegt.push(name);
+      exs.forEach(e => benutzt.add(e.exId));
+      return;
+    }
+    const m = /^(ersetzen|anhaengen):(.+)$/.exec(w[i]);
+    const ziel = m && S.templates.find(x => x.id === m[2]);
+    if (!ziel) { erg.uebersprungen.push(name); return; }
+    /* Ein Plan, aus dem gerade trainiert wird, bleibt stehen: Sonst passt das
+       laufende Training nicht mehr zu seinem Plan. */
+    if (S.activeWorkout && S.activeWorkout.templateId === ziel.id) { erg.laeuft.push(ziel.name); return; }
+    if (m[1] === 'ersetzen') {
+      ziel.exercises = exs;
+      erg.ersetzt.push(ziel.name);
+    } else {
+      /* Jede Übung steht in einem Plan nur einmal (der Verlauf sucht je Übung). */
+      const da = new Set(ziel.exercises.map(e => e.exId));
+      const neu = exs.filter(e => !da.has(e.exId));
+      erg.doppelt += exs.length - neu.length;
+      ziel.exercises = ziel.exercises.concat(neu);
+      erg.angehaengt.push(ziel.name);
+    }
+    exs.forEach(e => benutzt.add(e.exId));
+  });
+  /* Übungs-Notizen aus der Datei (optionales Feld `notizen: { exId: text }`):
+     Ausführung, Tempo, Stufen. Nur dort, wo noch keine eigene Notiz steht. */
+  const notizen = (obj.notizen && typeof obj.notizen === 'object') ? obj.notizen : {};
+  Object.keys(notizen).forEach(id0 => {
+    const id = remap[id0] || id0;
+    const text = String(notizen[id0] || '').trim().slice(0, 800);
+    if (!text || !benutzt.has(id)) return;
+    const o = S.exerciseSettings[id] || (S.exerciseSettings[id] = {});
+    if (o.notiz && String(o.notiz).trim()) return;
+    o.notiz = text;
+    erg.notizen++;
   });
   save();
+  return erg;
+}
+function planImportFertig(erg) {
   closeSheet();
   render();
-  plaeneErgebnisSheet({ angelegt, uebersprungen }, 'Die importierten Pläne findest du unter „Pläne verwalten" — dort kannst du alles anpassen.');
+  const zeilen = [];
+  const liste = (titel, namen) => { if (namen.length) zeilen.push(titel + ': <b>' + namen.map(esc).join('</b>, <b>') + '</b>'); };
+  const geaendert = erg.ersetzt.length || erg.angehaengt.length;
+  if (!erg.angelegt.length && !geaendert) zeilen.push('Es wurde nichts geändert.');
+  liste('Neu angelegt', erg.angelegt);
+  liste('Ersetzt', erg.ersetzt);
+  liste('Ergänzt', erg.angehaengt);
+  liste('Übersprungen', erg.uebersprungen);
+  liste('Nicht geändert, weil das Training dazu gerade läuft', erg.laeuft);
+  if (erg.doppelt) zeilen.push(erg.doppelt + (erg.doppelt === 1 ? ' Übung stand' : ' Übungen standen') + ' schon im Plan und wurde nicht doppelt angehängt.');
+  if (erg.notizen) zeilen.push(erg.notizen + (erg.notizen === 1 ? ' Übungs-Notiz' : ' Übungs-Notizen') + ' übernommen. Eigene Notizen bleiben unangetastet.');
+  if (geaendert) zeilen.push('Der Stand von vorher liegt als Backup bereit: Daten, „Backup wiederherstellen".');
+  openSheet('<div class="sheet-title">Pläne importiert</div><div class="sheet-sub">' + zeilen.join('<br>') + '</div>' +
+    '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>');
 }
 
 function plaeneErgebnisSheet(erg, hinweis) {
@@ -4542,10 +4681,13 @@ const ACTIONS = {
     const aw = S.activeWorkout;
     if (!aw) return;
     let nArbeit = 0, nOffen = 0, vol = 0;
-    aw.exercises.forEach(wex => wex.sets.forEach(s => {
-      if (s.done === true) { if (!s.warmup) { nArbeit++; vol += setVolume(s); } }
-      else nOffen++;
-    }));
+    aw.exercises.forEach(wex => {
+      const tonnage = zaehltTonnage(exById(wex.exId));
+      wex.sets.forEach(s => {
+        if (s.done === true) { if (!s.warmup) { nArbeit++; if (tonnage) vol += setVolume(s); } }
+        else nOffen++;
+      });
+    });
     if (!nArbeit) {
       openSheet('<div class="sheet-title">Leeres Training</div><div class="sheet-sub">Es wurden keine Arbeitssätze abgehakt. Training verwerfen?</div>' +
         '<div class="sheet-actions"><button class="btn btn-danger" data-action="wo-discard-confirm">Verwerfen</button>' +
@@ -4911,6 +5053,8 @@ const ACTIONS = {
       ziel = { id: 'cu-' + Date.now(), name, mg: MGS.indexOf(mg) >= 0 ? mg : alt.mg, eq: alt.eq, compound: !!alt.compound, mgOk: true };
       if (alt.bw) ziel.bw = true;
       if (alt.hint) ziel.hint = alt.hint;
+      if (alt.ohneVolumen) ziel.ohneVolumen = true;
+      if (alt.iso) ziel.iso = true;
       S.customExercises.push(ziel);
       /* Pausenziel und Dauer-Notiz gehören zur Bewegung und wandern mit. Ein
          Periodisierungsblock nicht: Der hängt an der Historie der alten Übung. */
@@ -5492,7 +5636,7 @@ const ACTIONS = {
     showToast(n + ' Pläne dupliziert');
   },
   'tpl-import-open': () => openSheet('<div class="sheet-title">Pläne importieren</div>' +
-    '<div class="sheet-sub">Wähle eine Kraftlog-Plan-Datei (aus „Exportieren" — deiner oder von Freunden). Enthaltene eigene Übungen werden automatisch mit angelegt. Pläne, deren Name schon existiert, werden übersprungen.</div>' +
+    '<div class="sheet-sub">Wähle eine Kraftlog-Plan-Datei (aus „Exportieren" — deiner oder von Freunden). Enthaltene eigene Übungen werden automatisch mit angelegt. Hast du schon Pläne, wählst du im nächsten Schritt je Plan: neu anlegen, einen bestehenden ersetzen, anhängen oder überspringen.</div>' +
     '<input type="file" id="tplimp-file" accept=".json,application/json" class="input" style="padding:11px">' +
     '<div class="form-row mt-m"><label>… oder Text einfügen</label><textarea class="input" id="tplimp-text"></textarea></div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="tpl-import-go">Importieren</button></div>'),
@@ -5507,6 +5651,16 @@ const ACTIONS = {
       if (!t) { showToast('Bitte Datei wählen oder Text einfügen'); return; }
       importPlaene(t);
     }
+  },
+  'tpl-import-anwenden': () => {
+    if (!planImport) { closeSheet(); return; }
+    const wahl = planImport.plaene.map((t, i) => {
+      const el = document.querySelector('[data-planimp="' + i + '"]');
+      return el ? el.value : 'skip';
+    });
+    const erg = planImportAnwenden(planImport.obj, wahl);
+    planImport = null;
+    planImportFertig(erg);
   },
   'backup-restore': () => openSheet('<div class="sheet-title">Backup wiederherstellen?</div>' +
     '<div class="sheet-sub">Der aktuelle Stand wird mit dem Backup getauscht (erneutes Wiederherstellen macht das rückgängig).</div>' +
