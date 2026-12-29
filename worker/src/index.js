@@ -1,5 +1,5 @@
 /* ===== Kraftlog-Proxy (Cloudflare Worker) =====
- * Zwei Aufgaben:
+ * Drei Aufgaben:
  * 1. Strava-Vermittler (Token-Tausch + Aktivitäten anlegen) — Strava erlaubt kein CORS.
  * 2. Push-Weckrufe über Durable-Object-Alarme — zwei getrennte Kanäle:
  *      'pause'   Satzpause, sekundengenau, maximal eine Stunde im Voraus.
@@ -17,9 +17,14 @@
  * KRAFTLOG_KEY, per `npx wrangler secret put KRAFTLOG_KEY` setzen — Pflicht,
  * ohne gesetztes Secret antwortet der Worker nur mit 401). Dazu Rate Limiting
  * pro IP als zweite Schicht.
+ * 3. Trainer-Ablage für die Mac-App „Coach" und das Claude-Widget (trainer.js):
+ *    /trainer/… mit demselben Schlüssel, /mcp mit einem eigenen (Secret MCP_KEY).
  * VAPID-Schlüssel werden beim ersten Aufruf automatisch erzeugt und im
  * Durable-Object-Speicher abgelegt — nichts manuell zu konfigurieren.
  */
+
+import { trainerRoute, mcp } from './trainer.js';
+export { TrainerSpeicher } from './trainer.js';
 
 const STANDARD_ORIGIN = 'https://vtokyy.github.io';
 const PUSH_SUBJECT = 'https://vtokyy.github.io/kraftlog/';   // auch Klick-Ziel der Benachrichtigung
@@ -239,7 +244,7 @@ export default {
     const origin = env.ERLAUBTE_ORIGIN || STANDARD_ORIGIN;
     const cors = {
       'Access-Control-Allow-Origin': origin,
-      'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,OPTIONS',
       'Access-Control-Allow-Headers': 'Content-Type,Authorization,X-Kraftlog-Key',
     };
     /* Preflight zuerst und ohne Auth-Check beantworten — der Browser schickt ihn
@@ -249,19 +254,25 @@ export default {
         headers: Object.assign({ 'Access-Control-Max-Age': '86400' }, cors),
       });
     }
+    const url = new URL(request.url);
+    /* Rate Limiting pro IP als zweite Schicht (Binding LIMITER, s. wrangler.toml).
+     * Guard: ohne konfiguriertes Binding läuft der Worker trotzdem. */
+    const gebremst = async vorsatz => {
+      if (!env.LIMITER) return false;
+      const ip = request.headers.get('CF-Connecting-IP') || 'unbekannt';
+      return !(await env.LIMITER.limit({ key: vorsatz + ip })).success;
+    };
+    /* Der Connector für Claude hat einen eigenen Schlüssel und prüft ihn selbst. */
+    if (url.pathname === '/mcp') {
+      if (await gebremst('mcp:')) return antwort({ message: 'Zu viele Anfragen' }, 429);
+      try { return await mcp(request, env); } catch (e) { return antwort({ message: 'Interner Fehler' }, 500); }
+    }
     /* Zugangsschlüssel: CORS schützt nur im Browser — curl/Skripte ignorieren es.
      * Der Schlüssel lebt nur als Cloudflare-Secret und in den App-Einstellungen. */
     if (request.headers.get('X-Kraftlog-Key') !== env.KRAFTLOG_KEY) {
       return antwort({ message: 'Zugangsschlüssel fehlt oder ist falsch' }, 401, cors);
     }
-    /* Rate Limiting pro IP als zweite Schicht (Binding LIMITER, s. wrangler.toml).
-     * Guard: ohne konfiguriertes Binding läuft der Worker trotzdem. */
-    if (env.LIMITER) {
-      const ip = request.headers.get('CF-Connecting-IP') || 'unbekannt';
-      const { success } = await env.LIMITER.limit({ key: ip });
-      if (!success) return antwort({ message: 'Zu viele Anfragen' }, 429, cors);
-    }
-    const url = new URL(request.url);
+    if (await gebremst('')) return antwort({ message: 'Zu viele Anfragen' }, 429, cors);
     try {
       /* --- Pausen-Push --- */
       if (url.pathname === '/push/vapid') {
@@ -291,6 +302,9 @@ export default {
         const r = await timer.fetch('https://do/stornieren', { method: 'POST' });
         return antwort(await r.json(), r.status, cors);
       }
+
+      /* --- Trainer-Ablage --- */
+      if (url.pathname.startsWith('/trainer/')) return await trainerRoute(request, env, url, cors);
 
       /* --- Strava --- */
       if (url.pathname === '/token' && request.method === 'POST') {
@@ -322,7 +336,7 @@ export default {
         return antwort(await r.json(), r.status, cors);
       }
 
-      if (url.pathname === '/') return antwort({ ok: true, dienst: 'kraftlog-proxy', funktionen: ['strava', 'push'] }, 200, cors);
+      if (url.pathname === '/') return antwort({ ok: true, dienst: 'kraftlog-proxy', funktionen: ['strava', 'push', 'trainer'] }, 200, cors);
       return antwort({ message: 'unbekannter Pfad' }, 404, cors);
     } catch (e) {
       return antwort({ message: String(e) }, 500, cors);

@@ -90,7 +90,8 @@ function defaults() {
       workerKey: '',        // Zugangsschlüssel des Cloudflare-Workers (X-Kraftlog-Key)
       push: { aktiv: false, sub: null },
       pushInhalt: false,    // Opt-in: Übungsname in der Push-Meldung (verlässt dafür das Gerät)
-      rehaPush: { aktiv: true, zeit: '08:00' }   // Erinnerung an den Morgen-Check
+      rehaPush: { aktiv: true, zeit: '08:00' },  // Erinnerung an den Morgen-Check
+      trainer: { an: false, stand: {}, planStand: '', zuletzt: null }   // Senden an die Mac-App „Coach"
     },
     customExercises: [],
     exerciseSettings: {},
@@ -157,6 +158,11 @@ function sanitizeState(s) {
     : d.settings.rehaPush;
   if (!/^\d{2}:\d{2}$/.test(s.settings.rehaPush.zeit)) s.settings.rehaPush.zeit = '08:00';
   if (typeof s.settings.workerKey !== 'string') s.settings.workerKey = '';
+  s.settings.trainer = (s.settings.trainer && typeof s.settings.trainer === 'object')
+    ? Object.assign({}, d.settings.trainer, s.settings.trainer)
+    : d.settings.trainer;
+  s.settings.trainer.an = s.settings.trainer.an === true;
+  if (!s.settings.trainer.stand || typeof s.settings.trainer.stand !== 'object' || Array.isArray(s.settings.trainer.stand)) s.settings.trainer.stand = {};
   s.settings.pushInhalt = s.settings.pushInhalt === true;
   s.settings.goku = s.settings.goku !== false;
   s.settings.neele = s.settings.neele === true;
@@ -252,11 +258,13 @@ function load() {
   } catch (e) { }
   return defaults();
 }
+let trainerTimer = 0, trainerLaeuft = false;   // vor dem ersten save(), das trainerBald() anstößt
 let S = load();
 let saveTimer = null;
 function save() {
   if (readOnly || !storageOk) return;
   try { localStorage.setItem(LS_KEY, JSON.stringify(S)); } catch (e) { }
+  trainerBald();
 }
 function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
 
@@ -384,7 +392,7 @@ function schrittFrageOffen(ex, prog) {
 function pauseStandard(exId) {
   return (S.settings.coach !== false) ? Coach.pauseFuer(exById(exId), pauseDelta()) : restDefault(exId);
 }
-function restTarget(exId, tplRest) {
+function restTarget(exId, tplRest, jetzt) {
   if (tplRest) return tplRest;
   const o = S.exerciseSettings[exId];
   if (o && o.restSec) return o.restSec;
@@ -392,7 +400,7 @@ function restTarget(exId, tplRest) {
      In der Peak-Woche trägt die Last sonst nicht durch alle Sätze, in der
      Entlastungswoche braucht sie keine vier Minuten. Eine von Hand gesetzte
      Übungspause hat trotzdem Vorrang — sie ist die ausdrücklichere Ansage. */
-  const pw = periodWoche(exId);
+  const pw = periodWoche(exId, jetzt);
   if (pw) return pw.pause;
   return pauseStandard(exId);
 }
@@ -410,11 +418,13 @@ function periodFuer(exId) {
   const p = o && o.periode;
   return (p && p.aktiv === true && p.basis > 0) ? p : null;
 }
-/* Die laufende Woche als fertiger Datensatz — oder null. */
-function periodWoche(exId) {
+/* Die laufende Woche als fertiger Datensatz — oder null. `jetzt` (hier und in
+   coachPlan() samt Zulieferern) gibt nur die Vorschau für die Mac-App an: Sie
+   fragt nach dem Tag, an dem der Plan dran ist. Sonst gilt der Augenblick. */
+function periodWoche(exId, jetzt) {
   const p = periodFuer(exId);
   if (!p) return null;
-  const stand = Coach.periodStand(p, Date.now());
+  const stand = Coach.periodStand(p, jetzt || Date.now());
   const wochen = Coach.periodWochen(exById(exId), p, stand.block);
   if (!wochen) return null;
   return Object.assign({ block: stand.block, stand: stand, alle: wochen }, wochen[stand.woche - 1]);
@@ -789,10 +799,10 @@ function kraftzielUebungen() {
                    gehört der Hauptübung, sonst frisst das Zubehör den Block.
    `deload[mg]`  — der Block steht in seiner Entlastungswoche: Auch das Zubehör
                    derselben Muskelgruppen nimmt einen Satz heraus. */
-function blockLage() {
+function blockLage(jetzt) {
   const sperre = {}, deload = {};
   kraftzielUebungen().forEach(ex => {
-    const pw = periodWoche(ex.id);
+    const pw = periodWoche(ex.id, jetzt);
     Coach.ermuedungsGruppen(ex).forEach(mg => { if (!sperre[mg]) sperre[mg] = ex; });
     if (pw && pw.woche === Coach.PERIOD_WOCHEN) {
       [ex.mg].concat(Coach.mitMuskeln(ex)).forEach(mg => { if (!deload[mg]) deload[mg] = ex; });
@@ -803,9 +813,9 @@ function blockLage() {
 /* Muskelgruppen, in denen in den letzten sieben Tagen schon eine Übung mehr
    Arbeitssätze hatte als in ihrer Einheit davor. Dort kommt diese Woche kein
    weiterer Zusatzsatz — egal, ob der erste vom Coach kam oder von Hand. */
-function plusJuengst() {
+function plusJuengst(jetzt) {
   const out = {};
-  const ab = Date.now() - 7 * TAG_MS;
+  const ab = (jetzt || Date.now()) - 7 * TAG_MS;
   S.workouts.forEach(w => {
     if (w.startedAt < ab) return;
     w.exercises.forEach(wex => {
@@ -825,16 +835,16 @@ function plusJuengst() {
    sich entscheiden — sie wüsste nicht, was die Karten vor ihr schon bekommen
    haben. Die Vergabe hängt nur an Historie, Plan und Reihenfolge, nicht an den
    Eingaben in den Karten: Annehmen eines Vorschlags ändert sie nicht. */
-function coachPlan() {
+function coachPlan(jetzt) {
   const aw = S.activeWorkout;
   if (!aw) return [];
-  const lage = blockLage();
-  const juengst = plusJuengst();
+  const lage = blockLage(jetzt);
+  const juengst = plusJuengst(jetzt);
   let gesamt = 0;
   const jeMg = {};
   return aw.exercises.map(wex => {
     const ex = exById(wex.exId);
-    const extra = {};
+    const extra = jetzt ? { jetzt } : {};
     const block = lage.sperre[ex.mg];
     if (block && block.id !== ex.id) {
       extra.plusSperre = 'Für ' + block.name + ' läuft ein Kraftblock. Solange er läuft, bekommt ' + ex.mg +
@@ -900,7 +910,7 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
   if (coachAn && !rehaExAktiv(ex)) {
     const per = periodFuer(exId);
     if (per) {
-      const r = Coach.periodEmpfehlung(ex, per, ktx, Date.now());
+      const r = Coach.periodEmpfehlung(ex, per, ktx, (extra && extra.jetzt) || Date.now());
       if (r) return r;
     }
   }
@@ -2702,6 +2712,7 @@ function finishWorkout() {
   render();
   nachOben();
   if (stravaVerbunden() && S.settings.strava.autoPost !== false) stravaPosteWorkout(w.id, true);
+  trainerSenden();   // sofort statt entprellt: Nach dem letzten Satz geht das Handy gern direkt in die Tasche
   /* Weicht das Training vom Plan ab? → fragen, ob der Plan aktualisiert werden soll */
   const tpl = w.templateId ? S.templates.find(t => t.id === w.templateId) : null;
   if (tpl) {
@@ -3646,7 +3657,7 @@ function renderDaten() {
     h += datenZeile('reha', 'reha', 'rot', 'Reha-Modus', reha.length ? reha.map(mg => mg + ' · Stufe ' + Coach.rehaStufe(rehaWerte(mg).stufe).nr).join(', ') : 'Aus');
   }
   h += datenZeile('verbindungen', 'glocke', 'orange', 'Strava und Pausen-Push',
-    (stravaVerbunden() ? 'Strava verbunden' : 'Strava aus') + ' · Push ' + (st.push.aktiv ? 'an' : 'aus'));
+    (stravaVerbunden() ? 'Strava verbunden' : 'Strava aus') + ' · Push ' + (st.push.aktiv ? 'an' : 'aus') + (trainerBereit() ? ' · Mac-App an' : ''));
   h += datenZeile('sicherung', 'sichern', 'gruen', 'Daten und Backup', st.lastExport ? 'Export ' + relTage(st.lastExport) : 'Noch kein Export');
   h += '<div class="section-title">App</div><button class="li-item" data-action="app-update"><span class="li-icon">' + Icons.sym('neu') + '</span>' +
     '<div class="li-main"><div class="li-title">Nach Update suchen</div><div class="li-sub li-sub-wrap">Version ' + esc(APP_VERSION) + ' · aktualisiert sich selbst</div></div></button>';
@@ -3716,6 +3727,7 @@ function datenVerbindungenHtml() {
   h += '<div class="form-row mt-m"><label>Zugangsschlüssel</label>' +
     '<input class="input" type="password" placeholder="wird beim Worker-Deploy festgelegt" value="' + esc(st.workerKey || '') + '" data-appset="workerKey" autocapitalize="off" autocorrect="off" autocomplete="off"></div>' +
     '<div class="mini-note">Schützt deinen Worker vor fremden Zugriffen (Strava und Pausen-Push) — muss auf allen Geräten gleich sein.</div>';
+  h += trainerEinstellungHtml();
   /* Pausen-Push — mit Diagnose statt einem stummen Schalter */
   h += '<div class="section-title">Pausen-Push</div>';
   h += infoHtml('Klingelt auch bei gesperrtem Handy, ohne deine Musik zu stoppen.',
@@ -4515,6 +4527,165 @@ function importStrongCsv(text, standardEinheit, modus, originalNamen) {
     (nUebersprungen ? '<br>' + zaehl(nUebersprungen, 'bereits vorhandenes', 'bereits vorhandene') + ' übersprungen' : '') +
     '<br>' + (gesichert ? 'Vorherige Daten wurden als Backup gesichert.' : 'Für ein Backup der vorherigen Daten war kein Platz.') + '</div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>');
+}
+
+/* ---------- Trainer-App „Coach" (Mac) ----------
+ * Schickt beendete Trainings, den Wochenplan mit den Vorgaben des Coaches und die
+ * Reha-Werte an den eigenen Worker. Dort holt die Mac-App sie ab. Standard: aus.
+ *
+ * Gemerkt wird je Training ein Abdruck des gesendeten Inhalts (settings.trainer.stand).
+ * Damit braucht es keinen Haken an jeder Stelle, die etwas ändert: Bearbeitetes hat
+ * einen neuen Abdruck, Gelöschtes fehlt, und was ohne Netz liegen blieb, geht beim
+ * nächsten Speichern oder Öffnen mit. */
+function trainerBereit() {
+  return S.settings.trainer.an === true && !!S.settings.strava.workerUrl && !!S.settings.workerKey;
+}
+/* 53-Bit-Prüfsumme (cyrb53). Kein Kryptoverfahren, nur „hat sich etwas geändert?". */
+function trainerAbdruck(obj) {
+  const s = JSON.stringify(obj);
+  let a = 0xdeadbeef, b = 0x41c6ce57;
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    a = Math.imul(a ^ c, 2654435761);
+    b = Math.imul(b ^ c, 1597334677);
+  }
+  a = Math.imul(a ^ (a >>> 16), 2246822507) ^ Math.imul(b ^ (b >>> 13), 3266489909);
+  b = Math.imul(b ^ (b >>> 16), 2246822507) ^ Math.imul(a ^ (a >>> 13), 3266489909);
+  return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
+}
+/* Übungsnamen reisen mit: Die Mac-App soll die Übungsdatenbank nicht kennen müssen. */
+function trainerWorkout(w) {
+  return {
+    id: w.id, templateId: w.templateId || null, name: w.name, startedAt: w.startedAt, finishedAt: w.finishedAt || null, notiz: w.notiz || '',
+    exercises: w.exercises.map(wex => {
+      const ex = exById(wex.exId);
+      return {
+        exId: wex.exId, name: ex.name, mg: ex.mg, notiz: wex.notiz || '',
+        sets: wex.sets.map(s => ({ kg: s.kg, reps: s.reps, rpe: s.rpe || null, warmup: !!s.warmup, doneAt: s.doneAt || null, restSec: s.restSec != null ? s.restSec : null }))
+      };
+    })
+  };
+}
+/* Wann ein Plan laut Wochenplan das nächste Mal dran ist. Heute zählt, solange das Training
+   aussteht. Ein Kraftblock schreibt jede Woche andere Lasten vor: Ohne den Termin stünden auf
+   dem Mac bis zum nächsten Öffnen von Kraftlog noch die der letzten Woche. */
+function trainerTermin(id) {
+  const d = new Date(), heute = (d.getDay() + 6) % 7;
+  if (S.wochenplan[WP_TAGE[heute]] === id && !S.workouts.some(w => w.templateId === id && w.startedAt >= startOfDay(Date.now()))) return Date.now();
+  for (let i = 1; i <= 7; i++) {
+    if (S.wochenplan[WP_TAGE[(heute + i) % 7]] === id) return new Date(d.getFullYear(), d.getMonth(), d.getDate() + i, 12).getTime();
+  }
+  return Date.now();
+}
+/* Was der Coach für einen Plan an dessen nächstem Termin vorgeben würde. coachPlan() rechnet
+   immer für das laufende Training (Zusatzsätze sind ein Kontingent der ganzen Einheit), also
+   bekommt es kurz ein gedachtes. Läuft synchron, gespeichert wird davon nichts. */
+function trainerVorgaben(tpl) {
+  const echt = S.activeWorkout, wann = trainerTermin(tpl.id);
+  const uebungen = tpl.exercises.map(it => buildWoExercise(it.exId, it.sets, it.restSec));
+  let progs = [];
+  try {
+    S.activeWorkout = { id: 'vorschau', templateId: tpl.id, name: tpl.name, startedAt: wann, notiz: '', exercises: uebungen, rest: null };
+    progs = coachPlan(wann);
+  } finally { S.activeWorkout = echt; }
+  return uebungen.map((wex, i) => {
+    const ex = exById(wex.exId), prog = progs[i] || {};
+    const satz = (s, warm) => ({ kg: s.kg != null ? s.kg : null, reps: s.reps != null ? s.reps : null, warmup: warm });
+    const arbeit = prog.plan && prog.plan.length ? prog.plan : wex.sets.filter(s => !s.warmup);
+    return {
+      exId: wex.exId, name: ex.name, mg: ex.mg, einheit: ex.hint || null,
+      saetze: wex.sets.filter(s => s.warmup).map(s => satz(s, true)).concat(arbeit.map(s => satz(s, false))),
+      pause: restTarget(wex.exId, wex.restSec, wann), ansage: prog.text || '',
+      notiz: String((S.exerciseSettings[wex.exId] || {}).notiz || '').slice(0, 800)
+    };
+  });
+}
+function trainerPlan() {
+  const ids = [...new Set(WP_TAGE.map(t => S.wochenplan[t]).filter(Boolean))];
+  const plaene = ids.map(id => S.templates.find(t => t.id === id)).filter(Boolean);
+  const wochenplan = {};
+  WP_TAGE.forEach(t => { if (plaene.some(p => p.id === S.wochenplan[t])) wochenplan[t] = S.wochenplan[t]; });
+  const offen = rehaMorgenOffen();
+  return {
+    wochenplan,
+    plaene: plaene.map(t => ({ id: t.id, name: t.name, uebungen: trainerVorgaben(t) })),
+    reha: rehaAktiveGruppen().map(mg => {
+      const r = rehaWerte(mg);
+      return {
+        mg, stufe: r.stufe, basis: rehaFuer(mg).basis || 0, morgenOffen: offen.includes(mg),
+        verlauf: r.sessions.slice(-14).map(x => ({ datum: x.datum, schmerz: x.schmerz, morgen: x.morgen }))
+      };
+    })
+  };
+}
+/* Das nächste Paket oder null, wenn alles angekommen ist. `stand` wird erst nach
+   der Bestätigung des Workers übernommen. */
+function trainerPaket(max, ohnePlan) {
+  const t = S.settings.trainer, neu = {}, workouts = [];
+  S.workouts.forEach(w => {
+    const p = trainerWorkout(w), a = trainerAbdruck(p);
+    if (t.stand[w.id] === a) return;
+    if (workouts.length >= max) return;
+    workouts.push(p); neu[w.id] = a;
+  });
+  const da = new Set(S.workouts.map(w => w.id));
+  const geloescht = Object.keys(t.stand).filter(id => !da.has(id)).slice(0, 500);
+  const plan = ohnePlan ? null : trainerPlan(), planStand = plan ? trainerAbdruck(plan) : t.planStand;
+  if (!workouts.length && !geloescht.length && planStand === t.planStand) return null;
+  return { neu, planStand, daten: Object.assign({ workouts, geloescht }, planStand !== t.planStand ? { kraftlog: plan } : {}) };
+}
+function trainerBald() {
+  if (!trainerBereit()) return;
+  clearTimeout(trainerTimer);
+  trainerTimer = setTimeout(() => trainerSenden(), 4000);
+}
+async function trainerSenden(laut) {
+  clearTimeout(trainerTimer);
+  if (!trainerBereit()) { if (laut) showToast('Erst Worker-URL und Zugangsschlüssel eintragen'); return; }
+  if (trainerLaeuft || S.activeWorkout) { if (laut) showToast(trainerLaeuft ? 'Wird gerade gesendet' : 'Geht nach dem Training'); return; }
+  trainerLaeuft = true;
+  let anzahl = 0, fehler = '';
+  try {
+    /* Der Plan geht nur im ersten Paket mit: Er rechnet mit der Uhrzeit und könnte sich sonst endlos selbst überholen. */
+    for (let p = trainerPaket(25); p; p = trainerPaket(25, true)) {
+      const r = await workerFetch('/trainer/workouts', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(p.daten)
+      });
+      if (!r.ok) throw new Error(r.status === 404 ? 'Dein Worker kennt die Trainer-App noch nicht' : r.status === 401 ? 'Zugangsschlüssel passt nicht' : 'Fehler ' + r.status);
+      const t = S.settings.trainer;
+      Object.assign(t.stand, p.neu);
+      p.daten.geloescht.forEach(id => { delete t.stand[id]; });
+      if (p.daten.kraftlog) t.planStand = p.planStand;
+      t.zuletzt = Date.now();
+      anzahl += p.daten.workouts.length;
+      save();
+    }
+  } catch (e) { fehler = (e && e.message) || 'keine Verbindung'; }
+  trainerLaeuft = false;
+  /* Leise im Hintergrund: Ein Funkloch im Studio ist kein Anlass für eine Meldung. */
+  if (laut) {
+    showToast(fehler ? 'Nicht gesendet: ' + fehler : anzahl ? anzahl + (anzahl === 1 ? ' Training gesendet' : ' Trainings gesendet') : 'Alles ist schon angekommen');
+    render();
+  }
+}
+function trainerKopieren(text, meldung) {
+  if (!text) { showToast('Noch nichts eingetragen'); return; }
+  navigator.clipboard.writeText(text).then(() => showToast(meldung), () => showToast('Kopieren nicht möglich'));
+}
+function trainerEinstellungHtml() {
+  const t = S.settings.trainer;
+  if (neeleAn() && !t.an) return '';
+  let h = '<div class="section-title">Trainer-App auf dem Mac</div>' +
+    settingRow('An die Mac-App „Coach“ senden', 'Trainings, nächste Vorgaben und Reha-Werte, über deinen eigenen Worker. Dein Körpergewicht bleibt auf diesem Gerät.',
+      switchHtml('trainerAn', t.an));
+  if (t.an) {
+    h += '<div class="row-2"><button class="btn" data-action="trainer-adresse">Adresse kopieren</button>' +
+      '<button class="btn" data-action="trainer-schluessel">Schlüssel kopieren</button></div>' +
+      '<button class="btn btn-block mt-m" data-action="trainer-senden">Jetzt senden</button>' +
+      '<div class="mini-note">' + (t.zuletzt ? 'Zuletzt gesendet: ' + fmtDatumLang(t.zuletzt) + ', ' + fmtUhrzeit(t.zuletzt) + ' Uhr. ' : 'Noch nichts gesendet. ') +
+      'Adresse und Schlüssel fügst du einmal in der Mac-App unter Verbindungen ein.</div>';
+  }
+  return h;
 }
 
 /* ---------- Strava-Anbindung (über eigenen Cloudflare-Worker-Proxy) ---------- */
@@ -6140,6 +6311,9 @@ const ACTIONS = {
   },
   /* Test-Weckruf: dieselbe Strecke wie im Training, nur ohne Training.
      Bildschirm sperren, fünf Sekunden warten — dann weiß man, woran man ist. */
+  'trainer-senden': () => trainerSenden(true),
+  'trainer-adresse': () => trainerKopieren(S.settings.strava.workerUrl, 'Adresse kopiert'),
+  'trainer-schluessel': () => trainerKopieren(S.settings.workerKey, 'Schlüssel kopiert'),
   'push-test': async () => {
     if (!pushAktiv()) { showToast('Push ist nicht vollständig eingerichtet'); return; }
     if (!navigator.onLine) { showToast('Keine Internetverbindung'); return; }
@@ -6676,6 +6850,7 @@ document.addEventListener('change', e => {
       save(); render(); return;
     }
     else if (k === 'stravaAuto') S.settings.strava.autoPost = el.checked;
+    else if (k === 'trainerAn') { S.settings.trainer.an = el.checked; save(); render(); if (el.checked) trainerSenden(true); return; }
     else if (el.type === 'checkbox') S.settings[k] = el.checked;
     save();
     /* Neele-Modus an/aus entscheidet auch, ob eine Morgen-Erinnerung der Reha
@@ -6818,6 +6993,7 @@ if (navigator.storage && navigator.storage.persist) {
 
 applyTheme();
 render();
+trainerBald();            // Liegengebliebenes an die Trainer-App nachreichen
 rehaMorgenPushPlanen();   // Auftrag beim Öffnen erneuern bzw. stornieren
 stravaOAuthRueckkehr();
 maybeResumePrompt();

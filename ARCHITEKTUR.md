@@ -49,12 +49,12 @@ Quellcode: `~/Documents/00_Desktop/Kraftlog-Quellcode/` (eigenes Git-Repo).
 | `coach.js` | 1822 | Evidenzbasiertes Offline-Regelwerk: Pausen, Rep-Bereiche, Laststeigerung, **Satzzahl**, Deload, Wochenvolumen-Ziele, Reha-Modus, **4-Wochen-Periodisierung**. Jede Empfehlung trägt einen vollständigen Satzplan (kg und Wdh. je Arbeitssatz) plus Umsetzungsschritte. |
 | `charts.js` | 257 | Handgerollte SVG-Charts (`lineChart`, `barChart`), Farben nur über CSS-Variablen → Dark Mode automatisch. |
 | `timer.js` | 210 | Signal-Primitiven: Gong als Pausenende-Signal (Undertaker-Bell, MP3-Data-URI), WebAudio-Glocke als Rückfall, eingebettete WAV-Töne, Audio Session API, Vibration, ab v48 die Tick-Flächen für Haptik auf dem iPhone. |
-| `app.js` | 6838 | Die gesamte App-Engine (State, Rendering, Workout-Maschine, Import/Export, Strava, Push). |
+| `app.js` | 7014 | Die gesamte App-Engine (State, Rendering, Workout-Maschine, Import/Export, Strava, Push). |
 | `sw.js` | 95 | Service Worker: Precache (13 Dateien), cache-first, Push-Handler. |
 | `manifest.webmanifest` | 17 | PWA-Manifest (standalone, portrait, Icons inkl. maskable). |
 | `build.py` | 129 | Build: `.app` befüllen, Single-File-Artifact bauen, `--bump` synchronisiert `?v=N` und SW-Version, CSP-Sanity-Checks. |
 | `main.applescript` | 6 | Mac-Launcher. |
-| `worker/` | ~200 | Cloudflare Worker `kraftlog-proxy` (Strava + Push, via wrangler deploybar). |
+| `worker/` | ~650 | Cloudflare Worker `kraftlog-proxy` (Strava, Push und Trainer-Ablage, via wrangler deploybar). |
 | `strava-proxy.js` | 77 | Ältere reine Strava-Variante des Workers (Copy-Paste ins Cloudflare-Dashboard). |
 
 Ladereihenfolge (app.js zuletzt, konsumiert die Globals der anderen):
@@ -435,7 +435,8 @@ Altbestand ohne die neuen Felder).
     lastExport: null, groesseCm: null,      // Export-Erinnerung (7 Tage), BMI
     strava: { workerUrl, clientId, refreshToken, accessToken, accessBis, athlet, autoPost },
     push:   { aktiv: false, sub: null },    // sub = PushSubscription.toJSON()
-    rehaPush: { aktiv: true, zeit: '08:00' }  // Erinnerung an den Morgen-Check
+    rehaPush: { aktiv: true, zeit: '08:00' }, // Erinnerung an den Morgen-Check
+    trainer: { an: false, stand: { [workoutId]: abdruck }, planStand, zuletzt }   // Senden an die Mac-App, Abschnitt 12b
   },
   customExercises: [ { id: 'cu-…', name, mg, eq, compound, mgOk? } ],   // mgOk = Zuordnung von Hand bestätigt
   exerciseSettings: { [exId]: { restSec?, notiz?,
@@ -1191,6 +1192,27 @@ Krafttraining als `sport_type: 'WeightTraining'` mit generierter Beschreibung
 (Übungen, Top-Sätze, Volumen, PR-Zahl), Läufe als `'Run'` mit Distanz in Metern.
 Gespeicherte `stravaId` verhindert Doppel-Posts.
 
+## 12b. Trainer-App „Coach" auf dem Mac
+
+Opt-in unter Daten → *Strava und Pausen-Push* → „An die Mac-App ‚Coach‘ senden", Standard
+**aus** und im Neele-Modus ausgeblendet. Kraftlog schickt über `POST /trainer/workouts` an den
+eigenen Worker, die Mac-App holt dort ab. Kraftlog liest nichts zurück, Trainingspläne ändert
+die Mac-App nie.
+
+- **Was mitgeht:** beendete Trainings (mit Übungsnamen), der Wochenplan mit den Vorgaben, die
+  `coachPlan()` für jeden eingeplanten Plan an dessen **nächstem Termin** machen würde
+  (`trainerTermin()`, ein Kraftblock wechselt die Lasten jede Woche), und die Reha-Werte
+  aktiver Gruppen (letzte 14 Einheiten). **Nicht** dabei: Körpergewicht, Läufe, Strava-Daten.
+- **Wann:** direkt nach „Training beenden", sonst 4 s nach dem letzten Speichern und beim
+  Öffnen. Während eines laufenden Trainings nie.
+- **Warum Abdrücke statt „gesendet"-Haken:** `settings.trainer.stand` merkt je Training eine
+  Prüfsumme des gesendeten Inhalts. Bearbeitete Trainings haben eine neue, gelöschte fehlen,
+  liegengebliebene stehen noch nicht drin. So deckt ein einziger Vergleich in
+  `trainerPaket()` alle Fälle ab, auch Importe. Übernommen wird erst nach der Bestätigung.
+- **`trainerVorgaben()`** setzt für die Rechnung kurz ein gedachtes Training als
+  `S.activeWorkout` ein, weil `coachPlan()` Zusatzsätze über die ganze Einheit vergibt.
+  Synchron und in `try/finally`, gespeichert wird davon nichts.
+
 ## 13. Cloudflare Worker (`worker/`, Name `kraftlog-proxy`)
 
 **Zwei Push-Kanäle (ab v41).** Ein Durable Object kann nur genau **einen** Alarm halten.
@@ -1209,7 +1231,8 @@ bereits geplante Weckrufe beim Deploy ihr Objekt und liefen ins Leere. Der
 auf dem Sperrbildschirm nicht ersetzen (`sw.js` übernimmt ihn aus dem Payload).
 
 
-Ein Worker, zwei Aufgaben, deploybar per `npx wrangler deploy`:
+Ein Worker, drei Aufgaben, deploybar per `npx wrangler deploy` (`keep_vars` lässt die im
+Dashboard gesetzten Variablen stehen):
 
 - **Strava-Proxy:** `/token` (OAuth-Tausch + Refresh, hängt die Secrets an),
   `/activities` (Pass-Through mit Bearer-Header). CORS fest auf die App-Origin.
@@ -1224,6 +1247,24 @@ Ein Worker, zwei Aufgaben, deploybar per `npx wrangler deploy`:
   „Pause vorbei"-Meldung (iOS-Pflicht: jeder Push muss eine sichtbare Notification
   erzeugen). `/push/vapid` gibt nur den Public Key heraus; `/push/planen` und
   `/push/stornieren` verwalten den Alarm. Erneutes Planen überschreibt den Alarm.
+
+- **Trainer-Ablage (`src/trainer.js`):** Durable Object `TrainerSpeicher` (ein Objekt „haupt").
+  Alles Abgeholte läuft über Empfangszeiten des Servers (`seit`/`stand`), damit spät
+  Gesendetes nie durchrutscht.
+
+  | Route | Wer | Was |
+  |---|---|---|
+  | `POST /trainer/workouts` | Kraftlog | `{workouts, geloescht, kraftlog?}`, höchstens 100 je Anfrage |
+  | `GET /trainer/workouts?seit=` | Mac | nur Neues, dazu `geloescht`, `kraftlog` und `stand` |
+  | `PUT /trainer/essen` | Mac | `{tage: {Montag: [Gericht…]}}` |
+  | `GET`/`POST /trainer/haken` | Mac | Haken fürs Essen, der jüngere `ts` gewinnt, fünf Wochen |
+  | `POST /mcp` | Claude | Connector mit `essen_heute` und `gericht_abhaken` |
+
+  `/mcp` hat ein **eigenes Secret** (`MCP_KEY`, `Authorization: Bearer`): Der Schlüssel liegt
+  bei Claude und öffnet nur den Essensplan, keine Trainings und keine Reha-Werte. Umgekehrt
+  öffnet `KRAFTLOG_KEY` den Connector nicht. Gesprochen werden die zustandslose Fassung
+  2026-07-28 (`server/discover`, Version in `_meta`) und die älteren mit `initialize`.
+  `test-trainer.js` prüft App-Pakete, alle Routen und beide Protokollfassungen.
 
 `strava-proxy.js` in der Repo-Wurzel ist die ältere Nur-Strava-Variante zum
 Dashboard-Copy-Paste (ohne wrangler/Durable Objects); `worker/` ist die Obermenge.
@@ -1268,7 +1309,9 @@ pro Woche) · Deload · Epley-Formel (estimated 1RM).
 
 - Alle Trainingsdaten bleiben lokal auf dem Gerät; kein Konto, kein Tracking, keine
   Analytics. Netzwerkzugriffe passieren ausschließlich bei explizit aktivierten
-  Features (Strava-Post, Push-Planung) und nur zum eigenen Worker bzw. Strava.
+  Features (Strava-Post, Push-Planung, Trainer-App) und nur zum eigenen Worker bzw. Strava.
+- Trainer-App (Opt-in): Trainings, Vorgaben und Reha-Werte liegen dann auch im eigenen
+  Worker, geschützt durch `KRAFTLOG_KEY`. Körpergewicht bleibt auf dem Gerät.
 - Strava-Client-Secret nur als Cloudflare-Secret; der VAPID-Privatschlüssel verlässt
   nie die Worker-Umgebung (nach außen gibt `/push/vapid` nur den Public Key heraus);
   Pushes sind payloadlos (keine Trainingsdaten beim Push-Dienst).

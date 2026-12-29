@@ -2,20 +2,31 @@
 # Deploy: npx wrangler deploy   (nach npx wrangler login)
 # Pflicht-Secret (Zugangsschutz; ohne es antwortet der Worker nur mit 401):
 #   npx wrangler secret put KRAFTLOG_KEY     # Wert z. B. via: openssl rand -hex 24
+# Connector für Claude (optional, nur Essensplan; ohne das Secret ist /mcp aus):
+#   npx wrangler secret put MCP_KEY          # eigener Wert, NICHT der KRAFTLOG_KEY
 # Strava-Zugangsdaten (optional, nur für die Strava-Anbindung):
 #   npx wrangler secret put STRAVA_CLIENT_SECRET
 #   Variable STRAVA_CLIENT_ID im Dashboard oder per [vars] unten setzen.
 name = "kraftlog-proxy"
 main = "src/index.js"
 compatibility_date = "2026-07-01"
+keep_vars = true   # sonst löscht jeder Deploy die im Dashboard gesetzte STRAVA_CLIENT_ID
 
 [[durable_objects.bindings]]
 name = "PAUSEN"
 class_name = "PausenTimer"
 
+[[durable_objects.bindings]]
+name = "TRAINER"
+class_name = "TrainerSpeicher"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["PausenTimer"]
+
+[[migrations]]
+tag = "v2"
+new_sqlite_classes = ["TrainerSpeicher"]
 
 # Rate Limiting pro IP (zweite Schutzschicht neben dem Zugangsschlüssel).
 # period darf nur 10 oder 60 sein. Falls Wrangler die Syntax ablehnt
