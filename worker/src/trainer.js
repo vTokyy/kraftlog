@@ -204,8 +204,11 @@ const TAGESPLAN = {
         properties: {
           id: { type: 'string' }, zeit: { type: 'string' }, name: { type: 'string' }, art: { type: 'string' },
           kcal: { type: 'number' }, protein: { type: 'number' }, gegessen: { type: 'boolean' },
-          zutaten: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, menge: { type: 'string' } } } },
-          schritte: { type: 'array', items: { type: 'string' } }, vorher: { type: 'array', items: { type: 'string' } },
+          kochen: { type: 'boolean', description: 'true: Wird an diesem Tag nur gekocht, gegessen und abgehakt wird es an einem anderen.' },
+          kochzeit: { type: 'string', description: 'Uhrzeit, ab der gekocht wird, wenn das vor dem Essen liegt.' },
+          fuer: { type: 'string', description: 'Für welche Mahlzeiten der Topf reicht.' },
+          zutaten: { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, menge: { type: 'string', description: 'die eigene Portion' }, topf: { type: 'string', description: 'der ganze Topf' } } } },
+          schritte: { type: 'array', items: { type: 'string' } },
         },
         required: ['id', 'name', 'gegessen'],
       },
@@ -216,14 +219,14 @@ const TAGESPLAN = {
 const WERKZEUGE = [
   {
     name: 'essen_heute', title: 'Essensplan eines Tages',
-    description: 'Liest die Gerichte eines Tages mit Uhrzeit, Zutaten, Kochschritten und ob sie schon gegessen sind.',
+    description: 'Liest die Gerichte eines Tages mit Uhrzeit, Kochbeginn, Zutaten für die Portion und den ganzen Topf, Kochschritten und ob sie schon gegessen sind.',
     inputSchema: { type: 'object', properties: { datum: DATUM }, additionalProperties: false },
     outputSchema: TAGESPLAN,
     annotations: { title: 'Essensplan eines Tages', readOnlyHint: true, openWorldHint: false },
   },
   {
     name: 'gericht_abhaken', title: 'Gericht abhaken',
-    description: 'Markiert ein Gericht als gegessen oder nimmt den Haken zurück. Gegessene Zutaten landen auf der Einkaufsliste der Mac-App. Antwortet mit dem ganzen Tag.',
+    description: 'Markiert ein Gericht als gegessen oder nimmt den Haken zurück. Gegessene Zutaten landen auf der Einkaufsliste der Mac-App. Einträge mit kochen: true lassen sich nicht abhaken. Antwortet mit dem ganzen Tag.',
     inputSchema: {
       type: 'object',
       properties: { datum: DATUM, mahlzeit: { type: 'string', description: 'id des Gerichts aus essen_heute' }, gegessen: { type: 'boolean' } },
@@ -251,7 +254,10 @@ async function werkzeug(env, name, arg) {
   const tag = await holen('/tag?datum=' + datum);
   if (name === 'essen_heute') return tag.d;
   if (typeof arg.gegessen !== 'boolean') return { fehler: 'gegessen: true oder false erwartet' };
-  if (!tag.d.gerichte.some(g => g.id === arg.mahlzeit)) return { fehler: 'Dieses Gericht steht am ' + tag.d.wochentag + ' nicht im Plan.' };
+  if (!tag.d.geladen) return { fehler: 'Es ist noch kein Essensplan da. Die Mac-App schickt ihn, sobald sie läuft.' };
+  const gericht = tag.d.gerichte.find(g => g.id === arg.mahlzeit);
+  if (!gericht) return { fehler: 'Dieses Gericht steht am ' + tag.d.wochentag + ' nicht im Plan.' };
+  if (gericht.kochen) return { fehler: gericht.name + ' wird am ' + tag.d.wochentag + ' nur gekocht. Abgehakt wird es an dem Tag, an dem du es isst.' };
   const r = await holen('/haken', { method: 'POST', body: JSON.stringify({ haken: [{ datum, mahlzeit: arg.mahlzeit, gegessen: arg.gegessen, ts: Date.now() }] }) });
   if (!r.ok) return { fehler: r.d.message };
   return (await holen('/tag?datum=' + datum)).d;

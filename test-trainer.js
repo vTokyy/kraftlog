@@ -157,7 +157,7 @@ class Lager {   // die benutzten Teile von state.storage, mit deren Grenzen
   console.log('\nWorker: Essen und Haken');
   const heute = berlinDatum(Date.now());
   t('Datum in deutscher Zeit', [berlinDatum(Date.UTC(2026, 11, 28, 23, 30)), berlinDatum(Date.UTC(2026, 6, 1, 21, 59)), wochentag('2026-12-28')], ['2026-12-29', '2026-07-01', 'Montag']);
-  const plan = { tage: { [wochentag(heute)]: [{ id: 'fr', name: 'Porridge', zeit: '07:00', art: 'Frühstück', kcal: 900, protein: 40, zutaten: [], schritte: [], vorher: [] }, { id: 'ab', name: 'Curry' }] } };
+  const plan = { tage: { [wochentag(heute)]: [{ id: 'fr', name: 'Porridge', zeit: '07:00', art: 'Frühstück', kcal: 900, protein: 40, zutaten: [], schritte: [] }, { id: 'ab', name: 'Curry' }, { id: 'topf', name: 'Chili', kochen: true, fuer: 'Für morgen' }] } };
   t('Plan schicken', (await ruf('PUT', '/trainer/essen', plan)).s, 200);
   const h = (gegessen, ts, datum) => ({ haken: [{ datum: datum || heute, mahlzeit: 'fr', gegessen, ts }] });
   t('Haken setzen', (await ruf('POST', '/trainer/haken', h(true, 2000))).d.uebernommen, 1);
@@ -196,14 +196,19 @@ class Lager {   // die benutzten Teile von state.storage, mit deren Grenzen
   t('neu: fremde Version', [r.s, r.d.error.code, r.d.error.data.requested], [400, -32022, '2099-01-01']);
   t('neu: unbekannte Methode', [(r = await neu('gibt/es/nicht')).s, r.d.error.code], [404, -32601]);
   r = await neu('tools/call', { name: 'essen_heute', arguments: {} });
-  t('Tag lesen', [r.d.result.structuredContent.datum, r.d.result.structuredContent.gerichte.map(g => [g.id, g.gegessen])], [heute, [['fr', true], ['ab', false]]]);
+  t('Tag lesen', [r.d.result.structuredContent.datum, r.d.result.structuredContent.gerichte.map(g => [g.id, g.gegessen, !!g.kochen])], [heute, [['fr', true, false], ['ab', false, false], ['topf', false, true]]]);
   t('keine Trainings im Connector', /exercises|startedAt|schmerz/.test(JSON.stringify(r.d)), false);
   r = await alt('tools/call', { name: 'gericht_abhaken', arguments: { mahlzeit: 'ab', gegessen: true } });
-  t('abhaken antwortet mit dem Tag', r.d.result.structuredContent.gerichte.map(g => g.gegessen), [true, true]);
+  t('abhaken antwortet mit dem Tag', r.d.result.structuredContent.gerichte.map(g => g.gegessen), [true, true, false]);
   t('Mac sieht den Haken', (await ruf('GET', '/trainer/haken?seit=0')).d.haken.some(x => x.mahlzeit === 'ab' && x.gegessen), true);
   await alt('tools/call', { name: 'gericht_abhaken', arguments: { mahlzeit: 'ab', gegessen: false } });
   t('Haken zurücknehmen', (await alt('tools/call', { name: 'essen_heute', arguments: {} })).d.result.structuredContent.gerichte[1].gegessen, false);
   t('fremdes Gericht', (await alt('tools/call', { name: 'gericht_abhaken', arguments: { mahlzeit: 'xx', gegessen: true } })).d.result.isError, true);
+  r = await alt('tools/call', { name: 'gericht_abhaken', arguments: { mahlzeit: 'topf', gegessen: true } });
+  t('was nur gekocht wird, lässt sich nicht abhaken', [r.d.result.isError, /nur gekocht/.test(r.d.result.content[0].text), (await ruf('GET', '/trainer/haken?seit=0')).d.haken.some(x => x.mahlzeit === 'topf')], [true, true, false]);
+  const morgen = berlinDatum(Date.now() + 864e5), ohne = lager.m.get('essen:' + wochentag(morgen)); lager.m.delete('essen:' + wochentag(morgen));
+  t('ohne Plan', /noch kein Essensplan/.test((await alt('tools/call', { name: 'gericht_abhaken', arguments: { datum: morgen, mahlzeit: 'ab', gegessen: true } })).d.result.content[0].text), true);
+  lager.m.set('essen:' + wochentag(morgen), ohne);
   t('falsches Datum', (await alt('tools/call', { name: 'essen_heute', arguments: { datum: 'morgen' } })).d.result.isError, true);
   t('unbekanntes Werkzeug', (await alt('tools/call', { name: 'loeschen' })).d.error.code, -32602);
 

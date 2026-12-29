@@ -1256,7 +1256,7 @@ Dashboard gesetzten Variablen stehen):
   |---|---|---|
   | `POST /trainer/workouts` | Kraftlog | `{workouts, geloescht, kraftlog?}`, höchstens 100 je Anfrage |
   | `GET /trainer/workouts?seit=` | Mac | nur Neues, dazu `geloescht`, `kraftlog` und `stand` |
-  | `PUT /trainer/essen` | Mac | `{tage: {Montag: [Gericht…]}}` |
+  | `PUT /trainer/essen` | Mac | `{tage: {Montag: [Gericht…]}}`. Mit `kochen: true` wird an dem Tag nur gekocht, das lässt sich nicht abhaken |
   | `GET`/`POST /trainer/haken` | Mac | Haken fürs Essen, der jüngere `ts` gewinnt, fünf Wochen |
   | `POST /mcp` | Claude | Connector mit `essen_heute` und `gericht_abhaken` |
 
@@ -1271,7 +1271,7 @@ Dashboard-Copy-Paste (ohne wrangler/Durable Objects); `worker/` ist die Obermeng
 
 ## 14. Service Worker, Caching, Build
 
-- **sw.js:** `VERSION` (aktuell '48') wird von `build.py --bump` synchron zu den
+- **sw.js:** `VERSION` (aktuell '49') wird von `build.py --bump` synchron zu den
   `?v=N`-Einbindungen gehalten. Precache von 13 Dateien, Strategie strikt cache-first,
   Navigations-Fallback auf `index.html`; neue Version → neuer Cache-Name → alte Caches
   werden beim Aktivieren gelöscht. Dazu `push`- und `notificationclick`-Handler
