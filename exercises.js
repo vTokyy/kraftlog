@@ -87,15 +87,15 @@ window.KRAFTLOG_EXERCISES = [
      Das gilt auch für das einbeinige RDL: Im Reha-Modus bekäme es sonst das
      Wiederholungsziel der Reha-Stufe (10–15), das für die Kniesehne gedacht ist
      und zu einer hüftdominanten Balance-Übung mit 8 Wdh. pro Seite nicht passt. */
-  { id: 'rdl-einbeinig',          name: 'Einbeiniges Rumänisches Kreuzheben',  mg: 'Beine',      eq: 'Kurzhantel',    compound: true,  hint: 'Wdh. pro Seite — steigern über Stufen' },
+  { id: 'rdl-einbeinig',          name: 'Einbeiniges Rumänisches Kreuzheben',  mg: 'Beine',      eq: 'Kurzhantel',    compound: true,  hint: 'Wdh. pro Seite – steigern über Stufen' },
   { id: 'nordic-curl',            name: 'Nordic Hamstring Curl',               mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, hint: 'Steigern über Stufen, nicht über Gewicht' },
-  { id: 'copenhagen-plank',       name: 'Copenhagen Plank',                    mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, hint: 'Wdh. pro Seite — steigern über Stufen' },
+  { id: 'copenhagen-plank',       name: 'Copenhagen Plank',                    mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, hint: 'Wdh. pro Seite – steigern über Stufen' },
   { id: 'schlitten-rueckwaerts',  name: 'Schlitten rückwärts ziehen',          mg: 'Beine',      eq: 'Maschine',      compound: true,  hint: 'Meter ins Wdh.-Feld eintragen' },
   { id: 'beinstrecker-iso',       name: 'Beinstrecker (Isometrie)',            mg: 'Beine',      eq: 'Maschine',      compound: false, iso: true, hint: 'Sekunden ins Wdh.-Feld eintragen' },
   { id: 'pogos',                  name: 'Pogos',                               mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Sprünge ins Wdh.-Feld eintragen' },
   { id: 'box-jump',               name: 'Box Jump (runtersteigen)',            mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Sprünge ins Wdh.-Feld eintragen' },
   { id: 'lateral-bound',          name: 'Lateral Bound & Stick',               mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Sprünge pro Seite ins Wdh.-Feld' },
-  { id: 'knee-to-wall',           name: 'Knee-to-Wall',                        mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Wdh. pro Seite — Abstand Zehen–Wand in die Notiz' },
+  { id: 'knee-to-wall',           name: 'Knee-to-Wall',                        mg: 'Beine',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Wdh. pro Seite – Abstand Zehen–Wand in die Notiz' },
   { id: 'rad-locker',             name: 'Rad locker (Aufwärmen)',              mg: 'Beine',      eq: 'Maschine',      compound: false, bw: true, ohneVolumen: true, hint: 'Minuten ins Wdh.-Feld eintragen' },
 
   /* ---------- Gesäß ---------- */
@@ -119,7 +119,7 @@ window.KRAFTLOG_EXERCISES = [
   { id: 'wadenheben-stehend',     name: 'Wadenheben (stehend)',                mg: 'Waden',      eq: 'Maschine',      compound: false },
   { id: 'wadenheben-sitzend',     name: 'Wadenheben (sitzend)',                mg: 'Waden',      eq: 'Maschine',      compound: false },
   { id: 'wadenheben-beinpresse',  name: 'Wadenheben an der Beinpresse',        mg: 'Waden',      eq: 'Maschine',      compound: false },
-  { id: 'tibialis-raises',        name: 'Tibialis Raises',                     mg: 'Waden',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Vorbereitung — steigern über Stufen' },
+  { id: 'tibialis-raises',        name: 'Tibialis Raises',                     mg: 'Waden',      eq: 'Körpergewicht', compound: false, bw: true, ohneVolumen: true, hint: 'Vorbereitung – steigern über Stufen' },
 
   /* ---------- Unterarme ---------- */
   { id: 'handgelenk-curls',       name: 'Handgelenk-Curls',                    mg: 'Unterarme',  eq: 'Langhantel',    compound: false },

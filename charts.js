@@ -11,8 +11,10 @@
  *    bleibt Luft statt einer Kontur.
  *  - Trefferflächen sind größer als die Marken (Finger, nicht Mauszeiger).
  *
- * lineChart({points:[{x,y,xLabel,tip,pr}], yFmt, trend, leer, einheit}) → SVG-String
- * barChart({bars:[{label,value,tip,laufend}], yFmt, leer, zone:{min,max}}) → SVG-String
+ * lineChart({points:[{x,y,xLabel,tip,pr}], yFmt, trend, leer, einheit, ganz, skala:[von,bis]}) → SVG-String
+ * barChart({bars:[{label,value,tip,laufend}], yFmt, leer, ganz, zone:{min,max}}) → SVG-String
+ *   ganz:  Achse nur in ganzen Schritten (Sätze, Wiederholungen, Trainings — halbe gibt es nicht)
+ *   skala: Bereich, der immer zu sehen ist (z. B. Schmerz 0 bis 5), auch wenn die Werte enger liegen
  */
 window.KraftlogCharts = (function () {
   'use strict';
@@ -38,11 +40,13 @@ window.KraftlogCharts = (function () {
     return 10 * mag;
   }
 
-  function yScale(values) {
+  function yScale(values, ganz, skala) {
+    if (skala) values = values.concat(skala);
     let min = Math.min(...values), max = Math.max(...values);
     if (!isFinite(min) || !isFinite(max)) { min = 0; max = 1; }
     if (min === max) { min = min > 0 ? min * 0.9 : min - 1; max = max > 0 ? max * 1.1 : max + 1; }
-    const step = niceStep(max - min, 4);
+    let step = niceStep(max - min, skala ? 5 : 4);
+    if (ganz) step = Math.max(1, step);
     const lo = Math.floor(min / step) * step;
     const hi = Math.ceil(max / step) * step;
     const ticks = [];
@@ -79,7 +83,7 @@ window.KraftlogCharts = (function () {
     if (!pts.length) return emptyNote(opts.leer || 'Noch keine Daten');
 
     const id = 'kl-grad-' + (++uid);
-    const ys = yScale(pts.map(p => p.y));
+    const ys = yScale(pts.map(p => p.y), opts.ganz, opts.skala);
     const x0 = PAD.l, x1 = W - PAD.r, y0 = H - PAD.b, y1 = PAD.t;
     const xMin = pts[0].x, xMax = pts[pts.length - 1].x;
     const xr = xMax - xMin || 1;
@@ -126,10 +130,11 @@ window.KraftlogCharts = (function () {
 
     /* Der letzte Wert steht direkt an der Linie — ein Tooltip darf nie der
        einzige Weg zu einer Zahl sein. */
-    const lx = px(letzter), lyy = py(letzter);
-    const obenEng = lyy - y1 < 16;
-    s += `<text x="${Math.min(x1, lx + 6).toFixed(1)}" y="${(obenEng ? lyy + 15 : lyy - 9).toFixed(1)}" ` +
-      `class="chart-value" text-anchor="end">${esc(yFmt(letzter.y))}${opts.einheit ? ' ' + esc(opts.einheit) : ''}</text>`;
+    const text = yFmt(letzter.y) + (opts.einheit ? (opts.einheit[0] === '/' ? '' : ' ') + opts.einheit : '');
+    const platz = wertPlatz((trend ? [pts, trend] : [pts]).map(l => l.map(p => [px(p), py(p)])),
+      text.length * 7.6 + 4, x0, x1, y0);
+    s += `<text x="${platz.x.toFixed(1)}" y="${platz.y.toFixed(1)}" ` +
+      `class="chart-value" text-anchor="end">${esc(text)}</text>`;
 
     /* Unsichtbare Trefferflächen über die volle Höhe — treffen muss der Daumen,
        nicht die Mausspitze. Bei vielen Punkten überlappen sie sonst. */
@@ -141,6 +146,42 @@ window.KraftlogCharts = (function () {
         `class="chart-hit chart-dot-hit" data-tip="${esc(p.tip || yFmt(p.y))}"/>`;
     }
     return s + '</svg>';
+  }
+
+  /* Platz für die Zahl am letzten Punkt: darüber, darunter oder links daneben im
+     Freien. Es gewinnt der nächste Platz, an dem keine Linie durch die Zahl läuft —
+     sonst stünde sie bei einem steilen Ende weit weg von dem Punkt, den sie meint.
+     Rückgabe: rechte Kante und Grundlinie des Textes. */
+  function wertPlatz(linien, breite, x0, x1, y0) {
+    const HOCH = 11;                               // Ziffernhöhe über der Grundlinie
+    const [lx, ly] = linien[0][linien[0].length - 1];
+    /* Höchste und tiefste Stelle aller Linien zwischen zwei x-Werten */
+    const spanne = (xa, xb) => {
+      let hoch = Infinity, tief = -Infinity;
+      for (const l of linien) {
+        for (let i = 0; i < l.length; i++) {
+          const [bx, by] = l[i], [ax, ay] = l[Math.max(0, i - 1)];
+          if (bx < xa || ax > xb) continue;
+          for (const x of [Math.max(ax, xa), Math.min(bx, xb)]) {
+            const y = bx > ax ? ay + (by - ay) * (x - ax) / (bx - ax) : by;
+            hoch = Math.min(hoch, y); tief = Math.max(tief, y);
+          }
+        }
+      }
+      return { hoch, tief };
+    };
+    const rechts = Math.min(x1 + 4, lx + 6), an = spanne(rechts - breite, rechts);
+    const plaetze = [];
+    if (an.hoch - 10 >= 12) plaetze.push({ x: rechts, y: an.hoch - 10 });
+    if (an.tief + 21 <= y0 - 4) plaetze.push({ x: rechts, y: an.tief + 21 });
+    /* Links neben dem Punkt, unter oder über der Linie: so weit wegrücken, bis sie Luft lässt */
+    const y = Math.max(HOCH + 2, Math.min(ly + 4, y0 - 5));
+    for (let x = lx - 9; x - breite >= x0; x -= 3) {
+      const s = spanne(x - breite, x);
+      if (s.tief < y - HOCH - 4 || s.hoch > y + 5) { plaetze.push({ x, y }); break; }
+    }
+    const weg = p => Math.abs(p.y - 4 - ly) + Math.max(0, lx - 6 - p.x);
+    return plaetze.sort((a, b) => weg(a) - weg(b))[0] || { x: rechts, y: 12 };
   }
 
   /* 7-Tage-Mittel; erwartet x als Zeitstempel in ms */
@@ -158,7 +199,7 @@ window.KraftlogCharts = (function () {
     const yFmt = opts.yFmt || fmtDefault;
     if (!bars.length || bars.every(b => !b.value)) return emptyNote(opts.leer || 'Noch keine Daten');
 
-    const ys = yScale([0, ...bars.map(b => b.value)]);
+    const ys = yScale([0, ...bars.map(b => b.value)], opts.ganz);
     const x0 = PAD.l, x1 = W - PAD.r, y0 = H - PAD.b, y1 = PAD.t;
     const slot = (x1 - x0) / bars.length;
     const bw = Math.min(MAX_BAR, Math.max(4, slot - BAR_GAP * 2));
@@ -195,7 +236,7 @@ window.KraftlogCharts = (function () {
       if (i === maxIdx && h > 14) {
         s += `<text x="${cx.toFixed(1)}" y="${(top - 5).toFixed(1)}" class="chart-value" text-anchor="middle">${esc(yFmt(b.value))}</text>`;
       }
-      if (i % labelEvery === 0 || i === bars.length - 1) {
+      if ((bars.length - 1 - i) % labelEvery === 0) {   // von rechts gezählt: Der laufende Balken heißt immer
         s += xLabel(cx, x0, x1, b.label);
       }
       const hitW = Math.max(HIT, slot);

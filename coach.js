@@ -90,14 +90,14 @@ window.KraftlogCoach = (function () {
   const PAUSE_MIN = 150;
   const PAUSEN = {
     'Beine':      { sec: 210, grund: 'Oberschenkel: größte Muskelmasse und die höchste systemische Ermüdung im ganzen Plan. 3:30, damit der nächste Satz am Muskel scheitert und nicht an der Kondition.' },
-    'Gesäß':      { sec: 210, grund: 'Hüftdominante Arbeit (Hip Thrust, RDL, Ausfallschritte) ermüdet wie schweres Oberschenkeltraining — deshalb dieselbe Pause von 3:30.' },
+    'Gesäß':      { sec: 210, grund: 'Hüftdominante Arbeit (Hip Thrust, RDL, Ausfallschritte) ermüdet wie schweres Oberschenkeltraining – deshalb dieselbe Pause von 3:30.' },
     'Brust':      { sec: 180, grund: '3 min: genug Erholung für schweres Drücken, ohne das Training unnötig zu strecken. Längere Pausen (≥ 2–3 min) schlagen kurze bei Kraft und Hypertrophie deutlich (Schoenfeld et al. 2016).' },
-    'Rücken':     { sec: 180, grund: '3 min: Ziehen und Rudern gehen über große Muskelmasse und oft über den Griff mit — beides braucht Erholung (Schoenfeld et al. 2016).' },
+    'Rücken':     { sec: 180, grund: '3 min: Ziehen und Rudern gehen über große Muskelmasse und oft über den Griff mit – beides braucht Erholung (Schoenfeld et al. 2016).' },
     'Bauch/Core': { sec: 180, grund: '3 min. Core-Arbeit steht meist am Ende der Einheit, wenn ohnehin schon Ermüdung im System ist.' },
-    'Schultern':  { sec: 150, grund: '2:30. Die Schulter erholt sich zwar schneller als Brust oder Rücken, ist aber bei Druck- und Seitarbeit früh am Limit — kürzer bringt keinen sauberen Satz mehr.' },
-    'Bizeps':     { sec: 150, grund: '2:30 als Untergrenze. Auch ein kleiner Muskel liefert nach 90 s noch nicht die volle Leistung — die Wiederholungen brechen dann einfach weg.' },
-    'Trizeps':    { sec: 150, grund: '2:30 als Untergrenze. Auch ein kleiner Muskel liefert nach 90 s noch nicht die volle Leistung — die Wiederholungen brechen dann einfach weg.' },
-    'Waden':      { sec: 150, grund: '2:30. Waden vertragen viel Volumen, brauchen aber zwischen den Sätzen trotzdem echte Erholung — nicht mit dem Oberschenkel verwechseln, der bekommt 3:30.' },
+    'Schultern':  { sec: 150, grund: '2:30. Die Schulter erholt sich zwar schneller als Brust oder Rücken, ist aber bei Druck- und Seitarbeit früh am Limit – kürzer bringt keinen sauberen Satz mehr.' },
+    'Bizeps':     { sec: 150, grund: '2:30 als Untergrenze. Auch ein kleiner Muskel liefert nach 90 s noch nicht die volle Leistung – die Wiederholungen brechen dann einfach weg.' },
+    'Trizeps':    { sec: 150, grund: '2:30 als Untergrenze. Auch ein kleiner Muskel liefert nach 90 s noch nicht die volle Leistung – die Wiederholungen brechen dann einfach weg.' },
+    'Waden':      { sec: 150, grund: '2:30. Waden vertragen viel Volumen, brauchen aber zwischen den Sätzen trotzdem echte Erholung – nicht mit dem Oberschenkel verwechseln, der bekommt 3:30.' },
     'Unterarme':  { sec: 150, grund: '2:30. Griff- und Unterarmarbeit ermüdet schneller, als es sich anfühlt, und schlägt sonst auf die nächste Zugübung durch.' }
   };
 
@@ -111,13 +111,13 @@ window.KraftlogCoach = (function () {
       label: 'Unterkörper-Grundübung',
       repMin: 5, repMax: 8,
       incPct: 0.05, incMin: 2.5, incMax: 10, raster: 2.5,
-      incGrund: 'Große Verbundübungen vertragen ca. 5-%-Sprünge — absolute Schritte wachsen mit dem Arbeitsgewicht.'
+      incGrund: 'Große Verbundübungen vertragen ca. 5-%-Sprünge – absolute Schritte wachsen mit dem Arbeitsgewicht.'
     },
     'ok-verbund': {
       label: 'Oberkörper-Grundübung',
       repMin: 5, repMax: 8,
       incPct: 0.025, incMin: 2.5, incMax: 5, raster: 2.5,
-      incGrund: 'Oberkörper-Verbundübungen: ca. 2,5-%-Schritte — kleinere Muskelmasse als Beine, kleinere Sprünge.'
+      incGrund: 'Oberkörper-Verbundübungen: ca. 2,5-%-Schritte – kleinere Muskelmasse als Beine, kleinere Sprünge.'
     },
     'iso-gross': {
       label: 'Isolationsübung (große Muskelgruppe)',
@@ -327,12 +327,12 @@ window.KraftlogCoach = (function () {
     const p = PAUSEN[ex && ex.mg];
     const basis = p
       ? { sec: Math.max(PAUSE_MIN, p.sec), grund: p.grund }
-      : { sec: PAUSE_MIN, grund: 'Standardpause 2:30 — für diese Muskelgruppe ist kein eigener Wert hinterlegt.' };
+      : { sec: PAUSE_MIN, grund: 'Standardpause 2:30 – für diese Muskelgruppe ist kein eigener Wert hinterlegt.' };
     if (!delta) return basis;
     const sec = Math.max(PAUSE_BODEN, basis.sec + delta);
     return {
       sec: sec,
-      grund: fmtMinSekLokal(sec) + ' min — im Neele-Modus ' + Math.abs(delta) + ' s kürzer als der Standard von ' + fmtMinSekLokal(basis.sec) +
+      grund: fmtMinSekLokal(sec) + ' min – im Neele-Modus ' + Math.abs(delta) + ' s kürzer als der Standard von ' + fmtMinSekLokal(basis.sec) +
              ' min. Frauen erholen sich zwischen den Sätzen im Mittel schneller (Nuckols et al. 2026; Amdi et al. 2025), ' +
              'und für den Muskelaufbau bringen Pausen über etwa 90 s keinen messbaren Zusatznutzen (Singer et al. 2024). ' +
              'Brechen dir die Wiederholungen von Satz zu Satz weg, stell die Pause für diese Übung länger.'
@@ -581,10 +581,10 @@ window.KraftlogCoach = (function () {
       return {
         typ: 'halten', kg: topKg, reps: boden,
         text: fmtKgLokal(topKg) + ' kg × ' + boden + ' Wdh. zurückerobern',
-        grund: 'Dein Top-Satz lag mit ' + topReps + ' Wdh. unter der Untergrenze von ' + boden + '. Einmal ist noch kein Muster — ' +
+        grund: 'Dein Top-Satz lag mit ' + topReps + ' Wdh. unter der Untergrenze von ' + boden + '. Einmal ist noch kein Muster – ' +
                'Tagesform, Schlaf und Vorermüdung schwanken. Die Last bleibt deshalb stehen, bis das Ziel wieder steht.',
         hinweis: [
-          ['Gewicht', fmtKgLokal(topKg) + ' kg — unverändert, noch kein Deload.'],
+          ['Gewicht', fmtKgLokal(topKg) + ' kg – unverändert, noch kein Deload.'],
           ['Wiederholungen', boden + ' im ersten Satz.'],
           ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9).'],
           ['Danach', 'Klappt es, läuft die Progression weiter. Bleibst du wieder darunter, schlage ich einen Deload vor.']
@@ -638,7 +638,7 @@ window.KraftlogCoach = (function () {
     if (gebremst) {
       return {
         typ: 'halten', kg: topKg, reps: Math.max(1, topReps - 1), flach: true,
-        text: fmtKgLokal(topKg) + ' kg halten — erst die Sätze zusammenhalten',
+        text: fmtKgLokal(topKg) + ' kg halten – erst die Sätze zusammenhalten',
         grund: 'Dein Top-Satz hätte mehr Gewicht verdient (' + topReps + ' Wdh.' +
                (rir != null ? ' bei RPE ' + fmtKgLokal(rpeWert) + ' im letzten Satz' : '') + '), aber ' +
                (saetzeHaltenNicht
@@ -648,14 +648,14 @@ window.KraftlogCoach = (function () {
                    fmtKgLokal(Math.round(wdhProSatzDavor * 10) / 10) + ' auf ' +
                    fmtKgLokal(Math.round(wdhProSatz * 10) / 10) + ' gefallen. ') +
                'Mehr Gewicht würde diesen Einbruch nur vergrößern. In der Geschwindigkeitssteuerung gilt ein ' +
-               'Leistungsverlust über ~25 % als Grenze für kraftorientiertes Training — der Wiederholungsabfall ' +
+               'Leistungsverlust über ~25 % als Grenze für kraftorientiertes Training – der Wiederholungsabfall ' +
                'ist dasselbe Signal. Hol dir zuerst die hinteren Sätze zurück; das bringt in dieser Einheit mehr ' +
                'Gesamtwiederholungen als der Gewichtssprung.',
         hinweis: [
-          ['Gewicht', fmtKgLokal(topKg) + ' kg — unverändert, nur für diese eine Einheit.'],
+          ['Gewicht', fmtKgLokal(topKg) + ' kg – unverändert, nur für diese eine Einheit.'],
           ['Erster Satz', 'Nicht ausreizen: bei ' + Math.max(1, topReps - 2) + '–' + Math.max(1, topReps - 1) +
             ' Wdh. abbrechen, 1–2 Wdh. in Reserve lassen.'],
-          ['Pause', 'Länger als bisher — die Pause ist hier der Hebel, nicht die Last.'],
+          ['Pause', 'Länger als bisher – die Pause ist hier der Hebel, nicht die Last.'],
           ['Ziel', 'Alle Sätze innerhalb von ~25 % zueinander, also z. B. ' +
             Math.max(1, topReps - 2) + '/' + Math.max(1, topReps - 2) + '/' + Math.max(1, topReps - 3) + '.'],
           ['Danach', 'Halten die Sätze zusammen, kommt der Gewichtssprung in der nächsten Einheit.']
@@ -692,10 +692,10 @@ window.KraftlogCoach = (function () {
             text: '+' + fmtKgLokal(raster) + ' kg → ' + fmtKgLokal(neuKg2) + ' kg × ' + neuReps2 + ' Wdh.',
             grund: 'Der Sprung ist mit ' + pct2 + ' % groß, aber du bist mit ' + topReps +
                    ' Wdh. bereits ' + (topReps - ziel) + ' über dem Zielband ' + boden + '–' + ziel +
-                   ' — und feiner als ' + fmtKgLokal(raster) + ' kg lässt sich das Gewicht hier nicht einstellen. ' +
+                   ' – und feiner als ' + fmtKgLokal(raster) + ' kg lässt sich das Gewicht hier nicht einstellen. ' +
                    'Noch mehr Wiederholungen bringen für die Kraft nichts mehr; ab hier ist der grobe Sprung der Fortschritt.',
             hinweis: [
-              ['Gewicht', '+' + fmtKgLokal(raster) + ' kg → ' + fmtKgLokal(neuKg2) + ' kg — die nächste verfügbare Stufe.'],
+              ['Gewicht', '+' + fmtKgLokal(raster) + ' kg → ' + fmtKgLokal(neuKg2) + ' kg – die nächste verfügbare Stufe.'],
               ['Wiederholungen', neuReps2 + ' im Top-Satz, also unter dem Zielband. Das ist eingeplant: ' + pct2 +
                                  ' % mehr Last kosten Wiederholungen.'],
               ['Anstrengung', '1–3 Wdh. in Reserve (RPE 7–9). Der erste Satz an der neuen Hantel darf sich fremd anfühlen.'],
@@ -709,17 +709,17 @@ window.KraftlogCoach = (function () {
           typ: 'wdh', kg: topKg, reps: naechstes, grobPct: Math.round(raster / topKg * 100),
           text: fmtKgLokal(topKg) + ' kg × ' + naechstes + ' Wdh. anpeilen',
           grund: 'Du hast Reserve, aber der kleinste verfügbare Gewichtssprung wäre ' + fmtKgLokal(raster) + ' kg auf ' +
-                 fmtKgLokal(topKg) + ' kg — also rund ' + Math.round(raster / topKg * 100) + ' %. Das ist kein Steigerungsschritt, ' +
+                 fmtKgLokal(topKg) + ' kg – also rund ' + Math.round(raster / topKg * 100) + ' %. Das ist kein Steigerungsschritt, ' +
                  'das ist ein Sprung in eine andere Übung. Steigerung über Wiederholungen führt zu vergleichbaren Kraft- und ' +
-                 'Massezuwächsen wie Steigerung über Last (Plotkin et al. 2022) — also wird hier über Wiederholungen gesteigert.',
+                 'Massezuwächsen wie Steigerung über Last (Plotkin et al. 2022) – also wird hier über Wiederholungen gesteigert.',
           hinweis: [
-            ['Gewicht', fmtKgLokal(topKg) + ' kg — unverändert.'],
+            ['Gewicht', fmtKgLokal(topKg) + ' kg – unverändert.'],
             ['Wiederholungen', naechstes + ' im Top-Satz (zuletzt ' + topReps + ').'],
             ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9).'],
             ['Sprung kommt bei', noetig <= deckel
-              ? 'ca. ' + noetig + ' Wdh. — dann trägt ' + fmtKgLokal(topKg + raster) + ' kg × ' + repMin + ' Wdh. dieselbe Leistung.'
+              ? 'ca. ' + noetig + ' Wdh. – dann trägt ' + fmtKgLokal(topKg + raster) + ' kg × ' + repMin + ' Wdh. dieselbe Leistung.'
               : 'spätestens ' + deckel + ' Wdh. Rechnerisch trüge ' + fmtKgLokal(topKg + raster) + ' kg × ' + repMin +
-                ' Wdh. erst ab ca. ' + noetig + ' Wdh. dieselbe Leistung — so weit wird hier nicht gewartet, ' +
+                ' Wdh. erst ab ca. ' + noetig + ' Wdh. dieselbe Leistung – so weit wird hier nicht gewartet, ' +
                 'sonst stünde die Last für immer.']
           ].concat(abfallHinweis ? [abfallHinweis] : [])
         };
@@ -737,17 +737,17 @@ window.KraftlogCoach = (function () {
         typ: 'plus', kg: neuKg, reps: neuReps,
         text: '+' + fmtKgLokal(inc) + ' kg → ' + fmtKgLokal(neuKg) + ' kg × ' + neuReps + ' Wdh.',
         grund: (nachweisRpe
-                 ? 'Top-Satz ' + topReps + ' Wdh. bei RPE ' + fmtKgLokal(rpeWert) + ' — das sind rechnerisch ' + rir +
+                 ? 'Top-Satz ' + topReps + ' Wdh. bei RPE ' + fmtKgLokal(rpeWert) + ' – das sind rechnerisch ' + rir +
                    ' Wdh. in Reserve. Zusammen mit dem Überschuss von ' + (d >= 0 ? '+' : '') + d +
                    ' gegenüber dem Ziel liegt genug Luft nach oben für den nächsten Schritt.'
                  : 'Du hast das Ziel von ' + ziel + ' Wdh. in zwei Einheiten in Folge getroffen. Erst diese Bestätigung ' +
-                   'macht den Sprung tragfähig — ein einzelner guter Tag ist kein Kraftzuwachs.') +
+                   'macht den Sprung tragfähig – ein einzelner guter Tag ist kein Kraftzuwachs.') +
                ' Schritt: +' + fmtKgLokal(inc) + ' kg (~' + fmtKgLokal(pctReal) + ' %), Richtwert der Kategorie „' + k.label +
                '": ~' + fmtKgLokal(k.incPct * 100) + ' % (ACSM 2009: 2–10 %).' +
                (gross ? ' Doppelter Schritt, weil die Reserve deutlich über dem Ziel lag (abgestufte Anpassung nach Mann et al. 2010).' : ''),
         hinweis: [
           ['Gewicht', '+' + fmtKgLokal(inc) + ' kg → ' + fmtKgLokal(neuKg) + ' kg.'],
-          ['Wiederholungen', neuReps + ' im Top-Satz. Weniger als zuletzt — das ist Absicht: schwerere Last, kürzerer Satz.'],
+          ['Wiederholungen', neuReps + ' im Top-Satz. Weniger als zuletzt – das ist Absicht: schwerere Last, kürzerer Satz.'],
           ['Anstrengung', '1–3 Wdh. in Reserve (RPE 7–9). Der erste Satz am neuen Gewicht muss nicht wehtun: Kraftzuwachs hängt kaum davon ab, wie nah du ans Versagen gehst (Robinson et al. 2024).'],
           ['Danach', 'Wieder auf ' + ziel + ' Wdh. hocharbeiten, dann der nächste Sprung.']
         ].concat(abfallHinweis ? [abfallHinweis] : [])
@@ -769,11 +769,11 @@ window.KraftlogCoach = (function () {
                ', aber noch nicht am oberen Ende. Doppelte Progression: bei gleicher Last erst die Wiederholungen ' +
                'ausbauen, und erst wenn ' + ziel + ' Wdh. stehen, wird die Last zum Thema. ' +
                'Ob du dabei über Last oder über Wiederholungen steigerst, macht für Kraft und Muskelmasse ' +
-               'keinen belegten Unterschied (Plotkin et al. 2022) — der Fortschritt selbst zählt.',
+               'keinen belegten Unterschied (Plotkin et al. 2022) – der Fortschritt selbst zählt.',
         hinweis: [
-          ['Gewicht', fmtKgLokal(topKg) + ' kg — unverändert.'],
+          ['Gewicht', fmtKgLokal(topKg) + ' kg – unverändert.'],
           ['Wiederholungen', naechsteWdh + ' im Top-Satz (zuletzt ' + topReps + ').'],
-          ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9) — nicht bis ans Versagen.'],
+          ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9) – nicht bis ans Versagen.'],
           ['Sprung kommt bei', ziel + ' Wdh. im Top-Satz, bestätigt oder mit RPE ≤ 8.']
         ].concat(abfallHinweis ? [abfallHinweis] : [])
       };
@@ -784,16 +784,16 @@ window.KraftlogCoach = (function () {
       return {
         typ: 'wdh', kg: topKg, reps: soll,
         text: fmtKgLokal(topKg) + ' kg × ' + soll + ' Wdh. bestätigen',
-        grund: 'Du hast das Ziel von ' + ziel + ' Wdh. getroffen — einmal. Bevor die Last steigt, will ich dieselbe ' +
+        grund: 'Du hast das Ziel von ' + ziel + ' Wdh. getroffen – einmal. Bevor die Last steigt, will ich dieselbe ' +
                'Leistung ein zweites Mal sehen. Ein einzelner guter Tag ist Tagesform, kein Kraftzuwachs, und ein zu ' +
                'früher Sprung kostet vor allem die Ausführung: für den Kraftzuwachs ist es nahezu egal, wie nah du ' +
-               'ans Versagen gehst (Robinson et al. 2024) — für die Technik ist es das nicht. ' +
+               'ans Versagen gehst (Robinson et al. 2024) – für die Technik ist es das nicht. ' +
                'Trag die Anstrengung (RPE) mit ein, dann erkenne ich vorhandene Reserve sofort und muss nicht auf ' +
                'die zweite Einheit warten.',
         hinweis: [
-          ['Gewicht', fmtKgLokal(topKg) + ' kg — unverändert.'],
+          ['Gewicht', fmtKgLokal(topKg) + ' kg – unverändert.'],
           ['Wiederholungen', soll + ' im Top-Satz, also genau wie letztes Mal. Mehr ist nicht nötig.'],
-          ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9) — nicht bis ans Versagen.'],
+          ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9) – nicht bis ans Versagen.'],
           ['Sprung kommt bei', 'dieser Einheit, wenn ' + soll + ' Wdh. wieder stehen. Oder sofort, wenn du ' +
             soll + ' Wdh. bei RPE ≤ 8 einträgst.']
         ].concat(abfallHinweis ? [abfallHinweis] : [])
@@ -803,15 +803,15 @@ window.KraftlogCoach = (function () {
     return {
       typ: 'wdh', kg: topKg, reps: naechstes,
       text: fmtKgLokal(topKg) + ' kg × ' + naechstes + ' Wdh. anpeilen',
-      grund: 'Du hast das Ziel von ' + ziel + ' Wdh. getroffen, aber bei RPE ' + fmtKgLokal(rpeWert) + ' — also nur ' +
+      grund: 'Du hast das Ziel von ' + ziel + ' Wdh. getroffen, aber bei RPE ' + fmtKgLokal(rpeWert) + ' – also nur ' +
              rir + ' Wdh. Reserve. Das Ziel exakt zu treffen ist für sich kein Grund für mehr Gewicht: in allen drei ' +
-             'APRE-Varianten (Mann et al. 2010) liegt „Ziel getroffen" im Halten-Band, erhöht wird erst ab 2 Wdh. ' +
-             'darüber. Mehr Last würde jetzt zuerst die Ausführung kosten — und für den Kraftzuwachs bringt das ' +
+             'APRE-Varianten (Mann et al. 2010) liegt „Ziel getroffen“ im Halten-Band, erhöht wird erst ab 2 Wdh. ' +
+             'darüber. Mehr Last würde jetzt zuerst die Ausführung kosten – und für den Kraftzuwachs bringt das ' +
              'Arbeiten am Anschlag ohnehin nichts (Robinson et al. 2024).',
       hinweis: [
-        ['Gewicht', fmtKgLokal(topKg) + ' kg — unverändert.'],
+        ['Gewicht', fmtKgLokal(topKg) + ' kg – unverändert.'],
         ['Wiederholungen', naechstes + ' im Top-Satz (zuletzt ' + topReps + ').'],
-        ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9) — nicht bis ans Versagen.'],
+        ['Anstrengung', '1–2 Wdh. in Reserve (RPE 8–9) – nicht bis ans Versagen.'],
         ['Sprung kommt bei', (ziel + 2) + ' Wdh. im Top-Satz, oder bei ' + ziel + ' Wdh. mit RPE ≤ 8.']
       ].concat(abfallHinweis ? [abfallHinweis] : [])
     };
@@ -927,7 +927,7 @@ window.KraftlogCoach = (function () {
     const nein = grund => ({ n: basis, plus: false, grund: grund });
 
     if (kontext.keineSatzsteigerung) {
-      return nein('Satzzahl bleibt bei ' + basis + ' — in diesem Modus wird immer nur EINE Stellschraube bewegt.');
+      return nein('Satzzahl bleibt bei ' + basis + ' – in diesem Modus wird immer nur EINE Stellschraube bewegt.');
     }
     /* Entlastungswoche eines laufenden Blocks: Die Zubringerübungen derselben
        Muskelgruppen nehmen einen Satz heraus, sonst entlastet nur die
@@ -941,47 +941,47 @@ window.KraftlogCoach = (function () {
       };
     }
     if (r.typ === 'deload') {
-      return nein(basis + ' Sätze wie bisher. Beim Deload sinkt die Intensität, nicht das Volumen — sonst verlierst du mit der Last auch den Reiz.');
+      return nein(basis + ' ' + satzWort(basis) + ' wie bisher. Beim Deload sinkt die Intensität, nicht das Volumen – sonst verlierst du mit der Last auch den Reiz.');
     }
     if (r.typ === 'plus') {
-      return nein(basis + ' Sätze wie bisher. Diese Einheit steigt das Gewicht; Last und Volumen gleichzeitig zu erhöhen macht einen Rückschlag unauswertbar.');
+      return nein(basis + ' ' + satzWort(basis) + ' wie bisher. Diese Einheit steigt das Gewicht; Last und Volumen gleichzeitig zu erhöhen macht einen Rückschlag unauswertbar.');
     }
     if (basis >= SATZ_PLUS_BIS) {
-      return nein(basis + ' Sätze wie bisher. Über ' + SATZ_PLUS_BIS + ' Sätze hinaus legt der Coach bei einer Übung keinen dazu: ' +
+      return nein(basis + ' ' + satzWort(basis) + ' wie bisher. Über ' + SATZ_PLUS_BIS + ' Sätze hinaus legt der Coach bei einer Übung keinen dazu: ' +
         'Der Nutzen weiterer Sätze am selben Tag flacht stark ab (Remmert et al. 2026). Gesteigert wird über Gewicht und Wiederholungen.');
     }
     const abfall = abfallAnalyse(ws);
     if (abfall.stufe === 'stark' || abfall.stufe === 'auffaellig') {
-      return nein(basis + ' Sätze — ein Satz mehr wäre jetzt falsch: Deine Wiederholungen fielen schon über die bestehenden Sätze um ' +
+      return nein(basis + ' ' + satzWort(basis) + ' – ein Satz mehr wäre jetzt falsch: Deine Wiederholungen fielen schon über die bestehenden Sätze um ' +
         Math.round(abfall.anteil * 100) + ' %. Erst die vorhandenen Sätze zusammenhalten, dann erweitern.');
     }
     const e = kontext.einheiten;
     const davor2 = (e && e.length >= PLATEAU_EINHEITEN) ? e[e.length - PLATEAU_EINHEITEN].ws : null;
     if (!wsDavor || !wsDavor.length || !davor2 || !davor2.length) {
-      return nein(basis + ' Sätze wie bisher. Über die Satzzahl entscheidet der Coach erst mit ' + PLATEAU_EINHEITEN +
-        ' Einheiten Verlauf — vorher lässt sich ein Stillstand nicht von einem schlechten Tag unterscheiden.');
+      return nein(basis + ' ' + satzWort(basis) + ' wie bisher. Über die Satzzahl entscheidet der Coach erst mit ' + PLATEAU_EINHEITEN +
+        ' Einheiten Verlauf – vorher lässt sich ein Stillstand nicht von einem schlechten Tag unterscheiden.');
     }
     if (fortschritt(wsDavor, ws) || fortschritt(davor2, wsDavor) || fortschritt(davor2, ws)) {
-      return nein(basis + ' Sätze wie bisher. Du kommst über Gewicht oder Wiederholungen voran — solange das so ist, bringt ein weiterer Satz ' +
+      return nein(basis + ' ' + satzWort(basis) + ' wie bisher. Du kommst über Gewicht oder Wiederholungen voran – solange das so ist, bringt ein weiterer Satz ' +
         'vor allem mehr Ermüdung. Steigern über Last und über Wiederholungen wirkt bei fester Satzzahl gleich gut (Plotkin et al. 2022).');
     }
     if (wsDavor.length !== gehabt) {
-      return nein(basis + ' Sätze — die Satzzahl hat sich zuletzt gerade erst geändert. Ein neuer Satz will zweimal gestanden haben, bevor der nächste kommt.');
+      return nein(basis + ' ' + satzWort(basis) + ' – die Satzzahl hat sich zuletzt gerade erst geändert. Ein neuer Satz will zweimal gestanden haben, bevor der nächste kommt.');
     }
     const z = VOLUMEN[ex.mg];
     const woche = kontext.wochenSaetze;
     if (z && woche != null && woche + 1 > z.ziel) {
-      return nein(basis + ' Sätze wie bisher. ' + esc0(ex.mg) + ' steht mit ' + fmtKgLokal(woche) + ' Sätzen pro Woche schon dort, ' +
+      return nein(basis + ' ' + satzWort(basis) + ' wie bisher. ' + esc0(ex.mg) + ' steht mit ' + fmtKgLokal(woche) + ' Sätzen pro Woche schon dort, ' +
         'wo ein weiterer Satz nur noch wenig bringt (effizient bis ' + z.ziel + '; Pelland et al. 2026). ' +
         'Der Stillstand ist hier eher ein Erholungs- als ein Volumenthema: Schlaf, Essen und Pausen prüfen, sonst eine leichtere Woche einlegen.');
     }
     if (kontext.plusSperre) {
-      return nein(basis + ' Sätze wie bisher. ' + esc0(kontext.plusSperre));
+      return nein(basis + ' ' + satzWort(basis) + ' wie bisher. ' + esc0(kontext.plusSperre));
     }
     return {
       n: basis + 1, plus: true,
       grund: (basis + 1) + ' statt ' + basis + ' Sätze. Seit ' + PLATEAU_EINHEITEN + ' Einheiten bewegt sich weder das Gewicht noch die Wiederholungszahl, ' +
-        'und die Sätze halten zusammen — dann ist ein Satz mehr der nächste Hebel. ' +
+        'und die Sätze halten zusammen – dann ist ein Satz mehr der nächste Hebel. ' +
         (woche != null && z
           ? esc0(ex.mg) + ' liegt danach bei ' + fmtKgLokal(woche + 1) + ' Sätzen pro Woche (effizient bis ' + z.ziel + '). '
           : '') +
@@ -1053,9 +1053,9 @@ window.KraftlogCoach = (function () {
     r.hinweis = hinweisSetzen(r.hinweis, ['Satz für Satz',
       plan.map((p, i) => (i + 1) + '. ' + fmtKgLokal(p.kg) + ' kg × ' + p.reps).join('   ·   ') +
       (gleich
-        ? '. Gleiche Wiederholungen in allen Sätzen — nicht auf Kante, sondern mit Reserve.'
+        ? '. Gleiche Wiederholungen in allen Sätzen – nicht auf Kante, sondern mit Reserve.'
         : '. Der Abfall nach hinten ist eingeplant und aus deinen letzten Einheiten gerechnet; ' +
-          'kein Satz liegt unter ' + Math.round(SATZ_BODEN_ANTEIL * 100) + ' % des ersten. Fällst du tiefer, ist die Pause zu kurz — nicht das Gewicht zu hoch.')]);
+          'kein Satz liegt unter ' + Math.round(SATZ_BODEN_ANTEIL * 100) + ' % des ersten. Fällst du tiefer, ist die Pause zu kurz – nicht das Gewicht zu hoch.')]);
     return r;
   }
 
@@ -1094,13 +1094,13 @@ window.KraftlogCoach = (function () {
   const PERIOD_DELOAD_ANTEIL = 0.85;
   const PERIOD_STUFEN = {
     1: { name: 'Einstieg', kurz: 'Basis setzen', rpeVon: 7.5, rpeBis: 8, pauseDelta: 30,
-         fokus: 'Saubere Rhythmik, gleiche Bewegung in jedem Satz. Der letzte Satz endet mit 2 Wdh. in Reserve — nicht am Limit.' },
+         fokus: 'Saubere Rhythmik, gleiche Bewegung in jedem Satz. Der letzte Satz endet mit 2 Wdh. in Reserve – nicht am Limit.' },
     2: { name: 'Steigerung', kurz: 'linear drauf', rpeVon: 8.5, rpeBis: 8.5, pauseDelta: 30,
          fokus: 'Gleiches Schema, mehr Last. Steigt nur, wenn in Woche 1 ALLE vorgegebenen Wiederholungen ohne Hilfe standen.' },
     3: { name: 'Peak', kurz: 'Limit des Blocks', rpeVon: 9, rpeBis: 9.5, pauseDelta: 90,
          fokus: 'Volle Konzentration, expressiver Lockout, längere Pausen. Hier liegt die schwerste Einheit des Blocks.' },
     4: { name: 'Deload', kurz: 'Entlastung', rpeVon: 6, rpeBis: 7, pauseDelta: -30,
-         fokus: 'Last und Umfang runter. Gelenke und Nervensystem holen auf — der Kraftzuwachs der Wochen 1–3 wird hier erst sichtbar.' }
+         fokus: 'Last und Umfang runter. Gelenke und Nervensystem holen auf – der Kraftzuwachs der Wochen 1–3 wird hier erst sichtbar.' }
   };
 
   function periodSchritt(ex, kg) {
@@ -1208,22 +1208,22 @@ window.KraftlogCoach = (function () {
     const typ = stand.woche === 4 ? 'deload' : (gehalten ? 'halten' : (stand.woche === 1 ? 'halten' : 'plus'));
 
     const grund =
-      'Periodisierung, Block ' + stand.block + ', Woche ' + stand.woche + ' von ' + PERIOD_WOCHEN + ' („' + w.name + '"). ' +
+      'Periodisierung, Block ' + stand.block + ', Woche ' + stand.woche + ' von ' + PERIOD_WOCHEN + ' („' + w.name + '“). ' +
       (gehalten
         ? 'Die Last bleibt bei ' + fmtKgLokal(kg) + ' kg statt ' + fmtKgLokal(w.kg) + ' kg: ' +
           (gehalten.hat
             ? 'In Woche ' + (stand.woche - 1) + ' standen ' + gehalten.ist + ' von ' + gehalten.soll + ' vorgegebenen Wiederholungen. '
             : 'In Woche ' + (stand.woche - 1) + ' gab es keine Einheit mit dieser Übung. ') +
-          'Der Block steigert nur auf einer vollständig absolvierten Woche — sonst schleppst du eine Lücke bis in die Peak-Woche mit. '
+          'Der Block steigert nur auf einer vollständig absolvierten Woche – sonst schleppst du eine Lücke bis in die Peak-Woche mit. '
         : '') +
       (stand.woche === 4
         ? 'Entlastungswoche: ~' + Math.round(PERIOD_DELOAD_ANTEIL * 100) + ' % der Peak-Last (' + fmtKgLokal(wochen[2].kg) + ' kg) bei reduziertem Umfang. ' +
           'Umfang senken und Intensität hoch halten ist die Form der Entlastung, die Kraft erhält statt sie abzubauen (Bosquet et al. 2007). ' +
           'Der Zuwachs der Wochen 1–3 wird erst sichtbar, wenn die angehäufte Ermüdung abgebaut ist.'
         : 'Drei Wochen steigende Belastung, dann eine Entlastungswoche. Periodisierte Programme schlagen nicht-periodisierte in der Maximalkraft ' +
-          '(Rhea & Alderman 2004; Williams et al. 2017) — der Grund ist genau dieser Wechsel, nicht die Steigerung allein. ' +
+          '(Rhea & Alderman 2004; Williams et al. 2017) – der Grund ist genau dieser Wechsel, nicht die Steigerung allein. ' +
           'Der Sprung zwischen den Wochen ist kein gerundeter Wunschwert, sondern derselbe Steigerungsschritt, den der Coach auch sonst rechnet ' +
-          '(Kategorie „' + info(ex).label + '", ACSM 2009: 2–10 %).');
+          '(Kategorie „' + info(ex).label + '“, ACSM 2009: 2–10 %).');
 
     const r = {
       typ: typ, kg: kg, reps: w.reps, saetze: w.saetze, plan: plan, flach: true,
@@ -1237,12 +1237,12 @@ window.KraftlogCoach = (function () {
       planText: w.saetze + ' × ' + fmtKgLokal(kg) + ' kg · ' + plan.map(p => p.reps).join('/') + ' Wdh.',
       grund: grund,
       hinweis: [
-        ['Woche ' + stand.woche + ' von ' + PERIOD_WOCHEN, w.name + ' — ' + w.kurz + '. ' + w.fokus],
+        ['Woche ' + stand.woche + ' von ' + PERIOD_WOCHEN, w.name + ' – ' + w.kurz + '. ' + w.fokus],
         ['Gewicht', fmtKgLokal(kg) + ' kg in allen ' + w.saetze + ' Arbeitssätzen.'],
-        ['Sätze und Wdh.', schema + ' — im ganzen Block unverändert' + (stand.woche === 4 ? ', außer in dieser Entlastungswoche' : '') +
+        ['Sätze und Wdh.', schema + ' – im ganzen Block unverändert' + (stand.woche === 4 ? ', außer in dieser Entlastungswoche' : '') +
           '. Nur so lässt sich der Fortschritt an einer einzigen Größe ablesen.'],
         ['Anstrengung', 'RPE ' + rpeText + ' im LETZTEN Satz (' + (w.rpeBis >= 9 ? 'also fast am Limit' : 'also ' + Math.round(10 - w.rpeBis) + '–' + Math.round(10 - w.rpeVon) + ' Wdh. in Reserve') + '). Die früheren Sätze liegen darunter.'],
-        ['Pause', fmtMinSekLokal(w.pause) + ' min zwischen den Sätzen' + (stand.woche === 3 ? ' — in der Peak-Woche bewusst länger, die Last trägt sonst nicht durch alle Sätze.' : '.')],
+        ['Pause', fmtMinSekLokal(w.pause) + ' min zwischen den Sätzen' + (stand.woche === 3 ? ' – in der Peak-Woche bewusst länger, die Last trägt sonst nicht durch alle Sätze.' : '.')],
         ['Danach', stand.woche === 4
           ? 'Nächste Woche startet Block ' + (stand.block + 1) + ' bei ' + fmtKgLokal(periodWochen(ex, cfg, stand.block + 1)[0].kg) + ' kg.'
           : 'Nächste Woche: ' + wochen[stand.woche].name + ' mit ' + fmtKgLokal(wochen[stand.woche].kg) + ' kg × ' +
@@ -1257,9 +1257,9 @@ window.KraftlogCoach = (function () {
     return m + ':' + (s < 10 ? '0' : '') + s;
   }
 
-  const PERIOD_QUELLEN = 'Periodisierung nach: Rhea & Alderman 2004 (Metaanalyse — periodisiert schlägt nicht-periodisiert in der Maximalkraft), ' +
+  const PERIOD_QUELLEN = 'Periodisierung nach: Rhea & Alderman 2004 (Metaanalyse – periodisiert schlägt nicht-periodisiert in der Maximalkraft), ' +
     'Williams et al. 2017 (Metaanalyse zu Periodisierungsformen), ' +
-    'Bosquet et al. 2007 (Tapering — Umfang senken, Intensität halten erhält die Kraft), ' +
+    'Bosquet et al. 2007 (Tapering – Umfang senken, Intensität halten erhält die Kraft), ' +
     'ACSM 2009 (Steigerungsschritt 2–10 %).';
 
 
@@ -1316,7 +1316,7 @@ window.KraftlogCoach = (function () {
     const volumen = volumenZaehlen(alle);
     const punkte = [];
     if (!alle.length) return { volumen: volumen, nachher: volumen, punkte: punkte };
-    const ort = a => a.tag.label + (a.tag.plan ? ', „' + a.tag.plan + '"' : '');
+    const ort = a => a.tag.label + (a.tag.plan ? ', „' + a.tag.plan + '“' : '');
     /* Alle Entscheidungen hier laufen über DIREKTE Sätze. Die halb gezählte
        Mitarbeit steht in `volumen` nur für die Anzeige mit drin. */
     const amTag = (t, mg) => { const v = zaehle(alle.filter(a => a.tag === t))[mg]; return v ? v.direkt : 0; };
@@ -1348,7 +1348,7 @@ window.KraftlogCoach = (function () {
         zeilen: zeilen,
         text: (zeilen.length
             ? 'Damit liegt ' + mg + ' bei ' + danach + '. '
-            : 'Hier lässt sich kein einzelner Satz mehr kürzen, ohne eine Übung unter ' + CHECK_SATZ_MIN + ' Sätze zu drücken — dann eher eine Übung ganz streichen. ') +
+            : 'Hier lässt sich kein einzelner Satz mehr kürzen, ohne eine Übung unter ' + CHECK_SATZ_MIN + ' Sätze zu drücken – dann eher eine Übung ganz streichen. ') +
           (weg > 0 && zeilen.length ? 'Für den Rest müsste eine Übung ganz raus. ' : '') +
           'Über ' + z.max + ' Sätzen kostet jeder weitere viel Erholung und bringt nur noch wenig; ' +
           'halbes Volumen behält grob 70 % des Zuwachses (Pelland et al. 2026).'
@@ -1367,11 +1367,11 @@ window.KraftlogCoach = (function () {
           .sort((a, b) => (a.ex.compound ? 1 : 0) - (b.ex.compound ? 1 : 0)).pop();
         punkte.push({
           art: 'einheit', mg: mg,
-          titel: t.label + (t.plan ? ', „' + t.plan + '"' : '') + ': ' + v[mg].direkt + ' Sätze ' + mg + ' in einer Einheit',
+          titel: t.label + (t.plan ? ', „' + t.plan + '“' : '') + ': ' + v[mg].direkt + ' Sätze ' + mg + ' in einer Einheit',
           zeilen: [],
           text: 'Ab etwa ' + grenze + ' Sätzen für eine Muskelgruppe am selben Tag ist weiterer Nutzen nicht mehr nachweisbar (Remmert et al. 2026). ' +
             zuViel + ' ' + satzWort(zuViel) + ' davon ' + (zuViel === 1 ? 'bringt' : 'bringen') + ' an einem anderen Tag mehr' +
-            (letzte ? ' — Kandidat: ' + letzte.ex.name + '.' : '.')
+            (letzte ? ' – Kandidat: ' + letzte.ex.name + '.' : '.')
         });
       });
     });
@@ -1401,7 +1401,7 @@ window.KraftlogCoach = (function () {
       punkte.push({
         art: 'wenig', mg: mg,
         titel: mg + ': ' + ist + ' ' + satzWort(ist) + ' pro Woche, Mindestdosis ' + z.min,
-        zeilen: ziel ? [ziel.label + (ziel.plan ? ', „' + ziel.plan + '"' : '') + ': ' + fehlt + ' ' + satzWort(fehlt) + ' ' + mg + ' ergänzen'] : [],
+        zeilen: ziel ? [ziel.label + (ziel.plan ? ', „' + ziel.plan + '“' : '') + ': ' + fehlt + ' ' + satzWort(fehlt) + ' ' + mg + ' ergänzen'] : [],
         text: 'Unter etwa ' + z.min + ' Sätzen pro Woche ist kein verlässlich messbarer Zuwachs zu erwarten (Pelland et al. 2026). ' +
           'Das ist die eine Stelle, an der mehr Sätze sich klar lohnen.'
       });
@@ -1535,7 +1535,7 @@ window.KraftlogCoach = (function () {
       repMin: 12, repMax: 15, saetzeMax: 4,
       ziel: 'Den Schmerz unter Kontrolle bringen, ohne das Gewebe stillzulegen.',
       isometrie: '5 × 45 s halten bei ~70 % der Maximalkraft, im schmerzarmen Winkel. Täglich möglich.',
-      erklaerung: 'Isometrisches Halten senkt Sehnenschmerz für etwa 45 Minuten deutlich, ohne Kraft zu kosten (Rio et al. 2015). Diese Stufe ist die Ausnahme, kein Dauerzustand — Stillhalten allein baut keine Sehne auf.'
+      erklaerung: 'Isometrisches Halten senkt Sehnenschmerz für etwa 45 Minuten deutlich, ohne Kraft zu kosten (Rio et al. 2015). Diese Stufe ist die Ausnahme, kein Dauerzustand – Stillhalten allein baut keine Sehne auf.'
     },
     2: {
       nr: 2, name: 'Aufbau',
@@ -1557,7 +1557,7 @@ window.KraftlogCoach = (function () {
       nr: 4, name: 'Rückkehr',
       kurz: 'Normale Ziele, Ampel läuft weiter mit',
       repMin: null, repMax: null, saetzeMax: null,
-      ziel: 'Zurück im normalen Training — die Überwachung bleibt an.',
+      ziel: 'Zurück im normalen Training – die Überwachung bleibt an.',
       isometrie: 'Nicht mehr nötig. Bei einem schlechten Tag trotzdem das beste Mittel.',
       erklaerung: 'Wiederholungsziele kommen wieder aus Plan und Coach. Der Reha-Modus begrenzt nur noch die Schrittgröße und schlägt Alarm, wenn die Ampel kippt. Explosive Belastung (Sprünge, Sprints) gehört in diese Stufe und wird außerhalb der App aufgebaut.'
     }
@@ -1572,24 +1572,24 @@ window.KraftlogCoach = (function () {
     const hatM = morgenDelta != null && !isNaN(morgenDelta);
     if (!hatS && !hatM) {
       return { farbe: 'unbekannt', text: 'Keine Rückmeldung eingetragen',
-               grund: 'Ohne Schmerzwert steigert der Reha-Modus nicht. Trag nach der Übung einen Wert von 0–10 ein und am Morgen danach den Zustand — das ist die einzige Information, die eine Überlastung erkennt, bevor sie im Training sichtbar wird.' };
+               grund: 'Ohne Schmerzwert steigert der Reha-Modus nicht. Trag nach der Übung einen Wert von 0–10 ein und am Morgen danach den Zustand – das ist die einzige Information, die eine Überlastung erkennt, bevor sie im Training sichtbar wird.' };
     }
     if ((hatS && schmerz > REHA_SCHMERZ_MAX) || (hatM && morgenDelta >= 2)) {
       return { farbe: 'rot',
                text: hatS && schmerz > REHA_SCHMERZ_MAX
-                 ? 'Schmerz ' + schmerz + '/10 während der Belastung — über der Grenze von ' + REHA_SCHMERZ_MAX
+                 ? 'Schmerz ' + schmerz + '/10 während der Belastung – über der Grenze von ' + REHA_SCHMERZ_MAX
                  : 'Am Morgen danach ' + (morgenDelta > 0 ? '+' + morgenDelta : morgenDelta) + ' Punkte über deinem Ausgangswert',
-               grund: 'Das Pain-Monitoring-Modell zieht die Grenze bei 5/10 während der Belastung und verlangt, dass du am nächsten Morgen wieder auf dem Ausgangsniveau bist (Silbernagel et al. 2007). Beides ist hier gerissen — die letzte Belastung war zu hoch für das Gewebe.' };
+               grund: 'Das Pain-Monitoring-Modell zieht die Grenze bei 5/10 während der Belastung und verlangt, dass du am nächsten Morgen wieder auf dem Ausgangsniveau bist (Silbernagel et al. 2007). Beides ist hier gerissen – die letzte Belastung war zu hoch für das Gewebe.' };
     }
     if ((hatS && schmerz > REHA_SCHMERZ_OK) || (hatM && morgenDelta >= 1)) {
       return { farbe: 'gelb',
                text: hatS && schmerz > REHA_SCHMERZ_OK
-                 ? 'Schmerz ' + schmerz + '/10 — im tolerierten Bereich, aber über der Steigerungsschwelle von ' + REHA_SCHMERZ_OK
+                 ? 'Schmerz ' + schmerz + '/10 – im tolerierten Bereich, aber über der Steigerungsschwelle von ' + REHA_SCHMERZ_OK
                  : 'Am Morgen danach 1 Punkt über deinem Ausgangswert',
-               grund: 'Unter 5/10 ist erlaubt und schadet nicht — gesteigert wird aber erst ab ≤ 3/10 (Breda et al. 2021). Diese Belastung darfst du wiederholen, sie ist nur noch nicht die Basis für den nächsten Schritt.' };
+               grund: 'Unter 5/10 ist erlaubt und schadet nicht – gesteigert wird aber erst ab ≤ 3/10 (Breda et al. 2021). Diese Belastung darfst du wiederholen, sie ist nur noch nicht die Basis für den nächsten Schritt.' };
     }
     return { farbe: 'gruen', text: 'Belastung gut vertragen',
-             grund: 'Schmerz während der Belastung ≤ ' + REHA_SCHMERZ_OK + '/10 und am Morgen danach kein Anstieg — das ist das Progressionskriterium aus dem PTLE-Programm (Breda et al. 2021).' };
+             grund: 'Schmerz während der Belastung ≤ ' + REHA_SCHMERZ_OK + '/10 und am Morgen danach kein Anstieg – das ist das Progressionskriterium aus dem PTLE-Programm (Breda et al. 2021).' };
   }
 
   /* Hochgespannte Belastungszeit einer Einheit: Arbeitssätze × Wdh. × 6 s.
@@ -1618,7 +1618,7 @@ window.KraftlogCoach = (function () {
   function rehaTutWoche(sekunden) {
     if (sekunden < REHA_TUT_MIN) {
       return { stand: 'wenig', text: Math.round(sekunden) + ' s von ' + REHA_TUT_MIN + ' s',
-               grund: 'Unter der Schwelle, ab der sich Sehnengewebe messbar anpasst. In der Studie reichten 180 s pro Woche für +33 % Sehnensteifigkeit (Tsai et al. 2024) — verteilt auf zwei bis fünf Einheiten, die Aufteilung war egal.' };
+               grund: 'Unter der Schwelle, ab der sich Sehnengewebe messbar anpasst. In der Studie reichten 180 s pro Woche für +33 % Sehnensteifigkeit (Tsai et al. 2024) – verteilt auf zwei bis fünf Einheiten, die Aufteilung war egal.' };
     }
     if (sekunden > REHA_TUT_MAX) {
       return { stand: 'viel', text: Math.round(sekunden) + ' s über ' + REHA_TUT_MAX + ' s',
@@ -1632,7 +1632,7 @@ window.KraftlogCoach = (function () {
      mindestens eine Woche in der Stufe und Schmerz stabil ≤ 3/10. */
   function rehaStufenCheck(stufe, tageInStufe, gruenSerie) {
     const s = rehaStufe(stufe);
-    if (s.nr >= 4) return { kann: false, grund: 'Du bist in der letzten Stufe — von hier geht es nicht weiter, sondern raus aus dem Reha-Modus.' };
+    if (s.nr >= 4) return { kann: false, grund: 'Du bist in der letzten Stufe – von hier geht es nicht weiter, sondern raus aus dem Reha-Modus.' };
     const offenTage = Math.max(0, REHA_STUFE_MIN_TAGE - (tageInStufe || 0));
     const offenSerie = Math.max(0, 3 - (gruenSerie || 0));
     if (offenTage > 0 || offenSerie > 0) {
@@ -1644,7 +1644,7 @@ window.KraftlogCoach = (function () {
     const n = rehaStufe(s.nr + 1);
     return { kann: true, naechste: n.nr,
              grund: 'Du bist seit ' + tageInStufe + ' Tagen in Stufe ' + s.nr + ' und hattest ' + gruenSerie +
-                    ' Einheiten in Folge mit grüner Ampel. Damit sind beide Kriterien für Stufe ' + n.nr + ' („' + n.name + '") erfüllt (Breda et al. 2021).' };
+                    ' Einheiten in Folge mit grüner Ampel. Damit sind beide Kriterien für Stufe ' + n.nr + ' („' + n.name + '“) erfüllt (Breda et al. 2021).' };
   }
 
   /* Hauptfunktion. Baut auf empfehlung() auf und dämpft deren Ergebnis:
@@ -1661,8 +1661,8 @@ window.KraftlogCoach = (function () {
     const zMin = st.repMin != null ? st.repMin : (repMin || k.repMin);
     const zMax = st.repMax != null ? st.repMax : (repMax || k.repMax);
 
-    const tempoHinweis = ['Tempo', '3 s hoch, 3 s runter — das ist der eigentliche Wirkstoff. Die Sehne reagiert auf hohe Spannung über Zeit, nicht auf Schwung (Kongsgaard et al. 2009).'];
-    const stufeHinweis = ['Stufe ' + st.nr, st.name + ' — ' + st.kurz + '. ' + st.ziel];
+    const tempoHinweis = ['Tempo', '3 s hoch, 3 s runter – das ist der eigentliche Wirkstoff. Die Sehne reagiert auf hohe Spannung über Zeit, nicht auf Schwung (Kongsgaard et al. 2009).'];
+    const stufeHinweis = ['Stufe ' + st.nr, st.name + ' – ' + st.kurz + '. ' + st.ziel];
 
     /* Im Reha-Modus bleibt die Satzzahl immer stehen: Dort wird höchstens EINE
        Größe je Einheit bewegt, und das ist die Last. */
@@ -1670,7 +1670,7 @@ window.KraftlogCoach = (function () {
 
     function schmuecken(r, extra) {
       r.reha = { stufe: st.nr, stufeName: st.name, ampel: ampel.farbe, ampelText: ampel.text };
-      r.grund = 'Reha-Modus, Stufe ' + st.nr + ' („' + st.name + '"). ' + (r.grund || '');
+      r.grund = 'Reha-Modus, Stufe ' + st.nr + ' („' + st.name + '“). ' + (r.grund || '');
       r.hinweis = [stufeHinweis].concat(extra || []).concat(r.hinweis || []).concat([tempoHinweis]);
       return satzplan(r, ex, ws, wsDavor, satzKontext);
     }
@@ -1703,12 +1703,12 @@ window.KraftlogCoach = (function () {
           ? 'Zurück auf ' + fmtKgLokal(ziellast) + ' kg × ' + zMax + ' Wdh. (−20 %)'
           : 'Last zurücknehmen, ' + zMax + ' Wdh.',
         grund: ampel.text + '. ' + ampel.grund +
-               ' Deshalb geht die Last um 20 % zurück und die Wiederholungen an das obere Ende — nicht in die Pause. ' +
+               ' Deshalb geht die Last um 20 % zurück und die Wiederholungen an das obere Ende – nicht in die Pause. ' +
                'Vollständige Schonung war in der Vergleichsstudie der Belastung unter Schmerzkontrolle unterlegen (Silbernagel et al. 2007): das Gewebe verliert dabei Tragfähigkeit, die es hinterher erst wieder aufbauen muss.'
       }, [
         ['Sofort hilft', st.isometrie + ' Das senkt den Schmerz für etwa 45 Minuten spürbar (Rio et al. 2015).'],
         ['Gewicht', ziellast && ziellast < topKg ? fmtKgLokal(ziellast) + ' kg statt ' + fmtKgLokal(topKg) + ' kg.' : 'Reduzieren, bis die Ausführung schmerzarm ist.'],
-        ['Zeitrahmen', 'Ein Reizzustand beruhigt sich bei passender Last meist in 5–10 Tagen. Bleibt es länger, ist es kein Trainingsproblem mehr — dann gehört das abgeklärt.'],
+        ['Zeitrahmen', 'Ein Reizzustand beruhigt sich bei passender Last meist in 5–10 Tagen. Bleibt es länger, ist es kein Trainingsproblem mehr – dann gehört das abgeklärt.'],
         ['Zurück nach oben', 'Erst wenn zwei Einheiten in Folge grün sind, wird wieder gesteigert. Nicht früher, auch wenn es sich gut anfühlt.']
       ]);
     }
@@ -1717,7 +1717,7 @@ window.KraftlogCoach = (function () {
     if (ampel.farbe === 'unbekannt') {
       return schmuecken({
         typ: 'halten', kg: topKg || null, reps: zMax, flach: true,
-        text: topKg ? fmtKgLokal(topKg) + ' kg halten — Rückmeldung fehlt' : zMin + '–' + zMax + ' Wdh., Rückmeldung eintragen',
+        text: topKg ? fmtKgLokal(topKg) + ' kg halten – Rückmeldung fehlt' : zMin + '–' + zMax + ' Wdh., Rückmeldung eintragen',
         grund: ampel.grund
       }, [
         ['Was fehlt', 'Der Schmerzwert nach der Übung (0–10) und der Morgen-Check am Tag danach.'],
@@ -1739,11 +1739,11 @@ window.KraftlogCoach = (function () {
         typ: 'halten', kg: topKg || basis.kg, reps: halteReps, flach: true,
         text: (topKg ? fmtKgLokal(topKg) + ' kg' : 'Last') + ' × ' + halteReps + ' Wdh. wiederholen',
         grund: ampel.text + '. ' + ampel.grund +
-               (basis.typ === 'plus' ? ' Deine Leistung hätte für mehr Gewicht gereicht — das Gewebe hat aber das letzte Wort. ' : ' ') +
+               (basis.typ === 'plus' ? ' Deine Leistung hätte für mehr Gewicht gereicht – das Gewebe hat aber das letzte Wort. ' : ' ') +
                'Dieselbe Belastung noch einmal ist hier der Fortschritt: Sie ist die Wiederholung, die aus einer Belastung eine Gewohnheit macht.'
       }, [
         ['Ampel', ampel.text],
-        ['Gewicht', 'Unverändert — und auch die Wiederholungen bleiben bei ' + halteReps + '.'],
+        ['Gewicht', 'Unverändert – und auch die Wiederholungen bleiben bei ' + halteReps + '.'],
         ['Nächster Schritt', 'Ab Schmerz ≤ ' + REHA_SCHMERZ_OK + '/10 ohne Anstieg am Morgen danach geht es wieder nach oben.']
       ]);
     }
@@ -1764,10 +1764,10 @@ window.KraftlogCoach = (function () {
         grund: 'Beide Achsen sind grün: ' + ampel.grund + ' Und leistungsseitig: ' +
                (basis.grund || '') +
                ' Der Schritt ist im Reha-Modus auf ' + Math.round(REHA_SCHRITT_PCT * 100) + ' % gedeckelt (hier +' + fmtKgLokal(pct) + ' %). ' +
-               'Eine feste „10-%-Regel" gibt es entgegen ihrem Ruf nicht — sie hat in der einzigen kontrollierten Prüfung keine Verletzungen verhindert (Buist et al. 2008). ' +
-               'Belegt ist nur, dass große Sprünge riskant sind und kleine Schritte angebracht sind, wenn die Grundbelastung niedrig ist — also genau nach einer Pause.'
+               'Eine feste „10-%-Regel“ gibt es entgegen ihrem Ruf nicht – sie hat in der einzigen kontrollierten Prüfung keine Verletzungen verhindert (Buist et al. 2008). ' +
+               'Belegt ist nur, dass große Sprünge riskant sind und kleine Schritte angebracht sind, wenn die Grundbelastung niedrig ist – also genau nach einer Pause.'
       }, [
-        ['Nur eine Stellschraube', 'Diese Einheit steigt das Gewicht — Sätze und Wiederholungen bleiben, wie sie waren. Zwei Änderungen auf einmal machen einen Rückschlag unauswertbar.'],
+        ['Nur eine Stellschraube', 'Diese Einheit steigt das Gewicht – Sätze und Wiederholungen bleiben, wie sie waren. Zwei Änderungen auf einmal machen einen Rückschlag unauswertbar.'],
         ['Ampel', ampel.text]
       ]);
     }
@@ -1777,17 +1777,17 @@ window.KraftlogCoach = (function () {
     return schmuecken(basis, [['Ampel', ampel.text]]);
   }
 
-  const REHA_QUELLEN = 'Reha-Modus nach: Silbernagel et al. 2007 (Pain-Monitoring-Modell — Training mit Schmerz ≤ 5/10 schlägt Schonung), ' +
-    'Breda et al. 2021 (Progressive Tendon-Loading Exercises — Stufenkriterium Schmerz ≤ 3/10 plus eine Woche je Stufe), ' +
-    'Kongsgaard et al. 2009 (Heavy Slow Resistance — Tempo 3 s/3 s, 15RM → 6RM über 12 Wochen), ' +
+  const REHA_QUELLEN = 'Reha-Modus nach: Silbernagel et al. 2007 (Pain-Monitoring-Modell – Training mit Schmerz ≤ 5/10 schlägt Schonung), ' +
+    'Breda et al. 2021 (Progressive Tendon-Loading Exercises – Stufenkriterium Schmerz ≤ 3/10 plus eine Woche je Stufe), ' +
+    'Kongsgaard et al. 2009 (Heavy Slow Resistance – Tempo 3 s/3 s, 15RM → 6RM über 12 Wochen), ' +
     'Tsai et al. 2024 (180–300 s hochgespannte Belastungszeit pro Woche; Verteilung nachrangig), ' +
     'Arampatzis et al. 2020 (Dehnungsfenster 4,5–6,5 % über ~3 s), ' +
     'Rio et al. 2015 (Isometrie senkt Sehnenschmerz ~45 min ohne Kraftverlust), ' +
-    'Liu, Li & Yang 2026 (Netzwerk-Metaanalyse — keine Übungsform der Heavy Slow Resistance überlegen), ' +
+    'Liu, Li & Yang 2026 (Netzwerk-Metaanalyse – keine Übungsform der Heavy Slow Resistance überlegen), ' +
     'Buist et al. 2008 und Impellizzeri et al. 2020 (die 10-%-Regel und der ACWR halten der Prüfung nicht stand).';
 
-  const QUELLEN = 'Regelwerk nach: Robinson et al. 2024 (Nähe zum Versagen — Kraft weitgehend unabhängig vom RIR, Hypertrophie nicht), ' +
-    'Mann et al. 2010 (APRE — abgestufte Lastanpassung, „Ziel getroffen" = halten), ' +
+  const QUELLEN = 'Regelwerk nach: Robinson et al. 2024 (Nähe zum Versagen – Kraft weitgehend unabhängig vom RIR, Hypertrophie nicht), ' +
+    'Mann et al. 2010 (APRE – abgestufte Lastanpassung, „Ziel getroffen“ = halten), ' +
     'Plotkin et al. 2022 (Steigerung über Last und über Wiederholungen gleichwertig), ' +
     'Greig et al. 2022 (Autoregulation vs. feste Prozentvorgabe), ' +
     'Schoenfeld et al. 2017/2021 (Lastbereiche für Kraft und Hypertrophie), ' +

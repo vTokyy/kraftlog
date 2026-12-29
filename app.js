@@ -27,8 +27,8 @@ const APP_VERSION = (function () {
   try {
     const s = document.querySelector('script[src*="app.js"]');
     const m = s && s.src.match(/[?&]v=(\d+)/);
-    return m ? m[1] : '—';
-  } catch (e) { return '—'; }
+    return m ? m[1] : '–';
+  } catch (e) { return '–'; }
 })();
 const EXES = window.KRAFTLOG_EXERCISES || [];
 const MGS = window.KRAFTLOG_MUSKELGRUPPEN || [];
@@ -47,8 +47,27 @@ function esc(s) {
   return String(s == null ? '' : s)
     .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
+/* Zahl und Einheit bleiben in einer Zeile, kein Umbruch vor „kg“ oder „min“: für Fließtext des Coachs. */
+function escMass(s) {
+  return esc(s).replace(/(\d) (kg|Wdh\.|min|s|%)(?![\wäöüß])/g, '$1\u00a0$2').replace(/(Mindestdosis|RPE|Stufe) (\d)/g, '$1\u00a0$2');
+}
+/* Dasselbe für kurze Vorgaben in schmalen Feldern: „4 × 4 @ 105 kg“ bricht nur als Ganzes um. */
+function escFest(s) { return escMass(s).replace(/ ([×@]) /g, '\u00a0$1\u00a0'); }
 
 /* ---------- State ---------- */
+/* Safari misst den Platz am ganzen Text: Steht darin auch nur EIN Zeichen
+   außerhalb von Latin-1 — ein „Anführungszeichen“ in einer Notiz genügt —, zählt
+   jedes Zeichen doppelt, und aus 5,2 Mio. Zeichen werden 2,6. Was nicht passt,
+   wird deshalb noch einmal mit \uXXXX geschrieben: derselbe Inhalt, halber Platz.
+   Trägt absichtlich den Namen des Originals, damit jeder Schreibweg hier landet. */
+const schmal = json => json.replace(/[\u0100-\uffff]/g, z => '\\u' + z.charCodeAt(0).toString(16).padStart(4, '0'));
+const localStorage = {
+  getItem: k => window.localStorage.getItem(k),
+  removeItem: k => window.localStorage.removeItem(k),
+  setItem(k, text) {
+    try { window.localStorage.setItem(k, text); } catch (e) { window.localStorage.setItem(k, schmal(text)); }
+  }
+};
 let storageOk = true;
 try { localStorage.setItem('kraftlog-test', '1'); localStorage.removeItem('kraftlog-test'); } catch (e) { storageOk = false; }
 let readOnly = false; // Daten stammen aus einer neueren App-Version → nicht überschreiben
@@ -241,6 +260,23 @@ function save() {
 }
 function saveSoon() { clearTimeout(saveTimer); saveTimer = setTimeout(save, 250); }
 
+/* Liegt der letzte Stand wirklich im Speicher? save() schluckt den Fehler eines
+   vollen Speichers, damit kein Training abbricht. Nach dem, worauf es ankommt
+   (Haken, Trainingsende), wird deshalb nachgesehen: Ist die eben geschriebene
+   Marke angekommen? */
+let speicherVoll = false;
+function speicherPruefen(marke) {
+  if (readOnly || !storageOk) return;
+  try {
+    const da = localStorage.getItem(LS_KEY) || '';
+    speicherVoll = !da.includes(marke) && !da.includes(schmal(marke));
+  } catch (e) { }
+}
+/* Stand vor Import oder Ersetzen beiseitelegen. false: Es war kein Platz dafür. */
+function backupAnlegen() {
+  try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); return true; } catch (e) { return false; }
+}
+
 /* ---------- Formatierung (deutsch, Komma) ---------- */
 function fmtKg(x) {
   if (x == null || isNaN(x)) return '–';
@@ -261,23 +297,33 @@ function fmtVol(v) {
 function fmtDauer(sec) {
   sec = Math.max(0, Math.round(sec));
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60);
-  if (h > 0) return h + ' h ' + m + ' min';
-  if (m > 0) return m + ' min';
-  return '<1 min';
+  if (h > 0) return h + '\u00a0h' + (m ? '\u00a0' + m + '\u00a0min' : '');
+  if (m > 0) return m + '\u00a0min';
+  return '<1\u00a0min';
 }
 function fmtMinSek(sec) {
   sec = Math.max(0, Math.round(sec));
   return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
 }
-function fmtDatumLang(ms) { return new Date(ms).toLocaleDateString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' }); }
-function fmtDatumKurz(ms) { return new Date(ms).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }); }
-function fmtUhrzeit(ms) { return new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }); }
-function fmtMonat(ms) { return new Date(ms).toLocaleDateString('de-DE', { month: 'long', year: 'numeric' }); }
+/* Von Hand statt über toLocaleDateString: In Safari kostet jeder dieser Aufrufe
+   so viel, dass der Verlauf nach drei Jahren Training spürbar hing. Die Texte
+   sind Zeichen für Zeichen dieselben (geprüft in test-bedienung.js). */
+const WOCHENTAG = ['So.', 'Mo.', 'Di.', 'Mi.', 'Do.', 'Fr.', 'Sa.'];
+const MONAT = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+function zwei(n) { return String(n).padStart(2, '0'); }
+function datumText(ms, form) { const d = new Date(ms); return isNaN(d) ? '–' : form(d); }
+function fmtDatumLang(ms) { return datumText(ms, d => WOCHENTAG[d.getDay()] + ', ' + zwei(d.getDate()) + '.' + zwei(d.getMonth() + 1) + '.' + d.getFullYear()); }   // Mo., 28.12.2026
+function fmtDatumKurz(ms) { return datumText(ms, d => zwei(d.getDate()) + '.' + zwei(d.getMonth() + 1) + '.'); }   // 28.12.
+function fmtTag(ms) { return datumText(ms, d => WOCHENTAG[d.getDay()] + ', ' + d.getDate() + '.'); }   // Mo., 28.
+function fmtUhrzeit(ms) { return datumText(ms, d => zwei(d.getHours()) + ':' + zwei(d.getMinutes())); }   // 07:10
+function fmtMonat(ms) { return datumText(ms, d => MONAT[d.getMonth()] + ' ' + d.getFullYear()); }   // Dezember 2026
 function todayStr(d) {
   const x = d || new Date();
   return x.getFullYear() + '-' + String(x.getMonth() + 1).padStart(2, '0') + '-' + String(x.getDate()).padStart(2, '0');
 }
 function startOfDay(ms) { const d = new Date(ms); d.setHours(0, 0, 0, 0); return d.getTime(); }
+/* „1 Satz“, „3 Sätze“: Einzahl stimmt, Zahl und Wort bleiben beim Umbruch zusammen. */
+function zaehl(n, eins, viele) { return n + '\u00a0' + (n === 1 ? eins : viele); }
 function relTage(ms) {
   const days = Math.round((startOfDay(Date.now()) - startOfDay(ms)) / TAG_MS);
   if (days <= 0) return 'heute';
@@ -568,9 +614,9 @@ function warmupSatzzahl(ex, targetKg) {
 }
 function warmupGrund(ex, targetKg) {
   const n = warmupSatzzahl(ex, targetKg);
-  if (n === 4) return 'Empfehlung: 4 Sätze — schwere Last (' + fmtKg(targetKg) + ' kg) auf einer großen Muskelgruppe. Der Weg von unten nach oben ist zu weit für drei Stufen.';
-  if (n === 3) return 'Empfehlung: 3 Sätze — große Muskelgruppe (' + esc(ex.mg) + '), hohe Last, weiter Weg bis zum Arbeitsgewicht.';
-  return 'Empfehlung: 2 Sätze — kleinere Muskelgruppe (' + esc(ex.mg) + '), kurzer Weg. Mehr Rampensätze kosten hier nur Kraft für die Arbeitssätze.';
+  if (n === 4) return 'Empfehlung: 4 Sätze – schwere Last (' + fmtKg(targetKg) + ' kg) auf einer großen Muskelgruppe. Der Weg von unten nach oben ist zu weit für drei Stufen.';
+  if (n === 3) return 'Empfehlung: 3 Sätze – große Muskelgruppe (' + esc(ex.mg) + '), hohe Last, weiter Weg bis zum Arbeitsgewicht.';
+  return 'Empfehlung: 2 Sätze – kleinere Muskelgruppe (' + esc(ex.mg) + '), kurzer Weg. Mehr Rampensätze kosten hier nur Kraft für die Arbeitssätze.';
 }
 function computeWarmup(targetKg, ex, anzahl) {
   const out = [];
@@ -597,8 +643,8 @@ function warmupWahlHtml(exId, targetKg, gewaehlt) {
   const ex = exById(exId);
   const emp = warmupSatzzahl(ex, targetKg);
   const akt = WARMUP_RAMPEN[gewaehlt] ? gewaehlt : emp;
-  return '<div class="wu-wahl">' + WARMUP_ANZAHLEN.map(n =>
-    '<button class="wu-wahl-btn' + (n === akt ? ' on' : '') + '" data-action="wu-anzahl" data-n="' + n + '">' +
+  return '<div class="wu-wahl" role="group" aria-label="Anzahl der Aufwärmsätze">' + WARMUP_ANZAHLEN.map(n =>
+    '<button class="wu-wahl-btn' + (n === akt ? ' on' : '') + '" data-action="wu-anzahl" data-n="' + n + '" aria-pressed="' + (n === akt) + '">' +
     n + ' Sätze' + (n === emp ? '<small>empfohlen</small>' : '') + '</button>').join('') + '</div>' +
     '<div class="mini-note">' + warmupGrund(ex, targetKg) + '</div>';
 }
@@ -673,7 +719,7 @@ function periodEinstellungHtml(ex) {
     '<div class="li-sub">Drei Wochen steigende Belastung, eine Entlastungswoche. Ersetzt für diese Übung die Einheit-für-Einheit-Bewertung.</div></div>' +
     '<label class="switch"><input type="checkbox" data-exper="aktiv" data-id="' + esc(ex.id) + '"' + (per.aktiv === true ? ' checked' : '') + '><span class="knob"></span></label></div>';
   if (per.aktiv !== true) {
-    h += '<div class="mini-note">Aus. Der Coach bewertet diese Übung weiter nach der letzten Einheit — das ist für den Alltag richtig. ' +
+    h += '<div class="mini-note">Aus. Der Coach bewertet diese Übung weiter nach der letzten Einheit – das ist für den Alltag richtig. ' +
       'Ein Block lohnt sich, wenn ein Rekordversuch ansteht: Er baut Ermüdung planmäßig auf und in der vierten Woche wieder ab.</div>';
     return h;
   }
@@ -692,20 +738,20 @@ function periodEinstellungHtml(ex) {
   }
   const pw = periodWoche(ex.id);
   if (!pw) return h;
-  h += '<div class="card" style="padding:10px 14px">' +
-    '<div class="li-sub" style="margin-bottom:2px">Block ' + pw.block + ' · läuft seit ' + fmtDatumLang(per.seit) + '</div>' +
+  h += '<div class="card card-dicht">' +
+    '<div class="li-sub">Block ' + pw.block + ' · läuft seit ' + fmtDatumLang(per.seit) + '</div>' +
     pw.alle.map(w => '<div class="hist-set' + (w.woche === pw.woche ? ' hist-set-sum' : '') + '">' +
       '<span class="hs-n">W' + w.woche + '</span>' +
       '<span class="hs-main hs-main-flex">' + esc(w.name) + '</span>' +
       '<span class="hs-sub">' + fmtKg(w.kg) + ' kg · ' + w.saetze + '×' + w.reps + ' · RPE ' +
       (w.rpeVon === w.rpeBis ? fmtKg(w.rpeVon) : fmtKg(w.rpeVon) + '–' + fmtKg(w.rpeBis)) +
-      ' · Pause ' + fmtMinSek(w.pause) + '</span></div>').join('') +
+      ' · Pause\u00a0' + fmtMinSek(w.pause) + '</span></div>').join('') +
     '</div>' +
-    '<div class="mini-note">Du bist in <b>Woche ' + pw.woche + ' — ' + esc(pw.name) + '</b> (' + esc(pw.kurz) + '). ' +
+    '<div class="mini-note">Du bist in <b>Woche ' + pw.woche + ' – ' + esc(pw.name) + '</b> (' + esc(pw.kurz) + '). ' +
     'Die Woche wechselt automatisch am ' + fmtDatumLang(pw.stand.wocheEnde) + '. ' +
     'Die Sprünge zwischen den Wochen sind keine gerundeten Wunschwerte, sondern derselbe Steigerungsschritt, den der Coach auch sonst rechnet.</div>' +
-    '<button class="btn btn-block" data-action="period-neustart" data-id="' + esc(ex.id) + '">Block ab dieser Woche neu starten</button>' +
-    '<div class="mini-note">' + esc(Coach.PERIOD_QUELLEN) + '</div>';
+    '<button class="btn btn-block mt-m" data-action="period-neustart" data-id="' + esc(ex.id) + '">Block ab dieser Woche neu starten</button>' +
+    quellenHtml(Coach.PERIOD_QUELLEN);
   return h;
 }
 
@@ -797,7 +843,7 @@ function coachPlan() {
       if (dl && dl.id !== ex.id) extra.blockDeload = 'Entlastungswoche im Block von ' + dl.name + '.';
     } else if (juengst[ex.mg]) {
       extra.plusSperre = ex.mg + ' hat in den letzten sieben Tagen schon einen Satz dazubekommen. Mehr als einen Zusatzsatz ' +
-        'je Muskelgruppe und Woche gibt es nicht — sonst wird aus einer Stellschraube eine Rampe.';
+        'je Muskelgruppe und Woche gibt es nicht – sonst wird aus einer Stellschraube eine Rampe.';
     }
     let r = progressionFor(wex.exId, wex.repMin, wex.repMax, wex, extra);
     if (r.satzPlus) {
@@ -836,7 +882,7 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
       typ: 'neu', text: 'Manuell steigern',
       grund: 'Diese Übung läuft nicht über Gewicht mal Wiederholungen: Im Wdh.-Feld stehen Zeit, Strecke oder Sprünge, oder sie wird über Stufen gesteigert. ' +
         'Die automatische Gewichts- und Wiederholungs-Logik greift hier bewusst nicht. Steigere Dauer oder Strecke in Schritten von etwa 5 bis 10 %, ' +
-        'bei Stufen-Übungen nach deinem Stufenplan (steht in der Übungs-Notiz, wenn du einen hinterlegt hast).'
+        'bei Stufen-Übungen nach deinem Stufenplan (steht in der Übungsnotiz, wenn du einen hinterlegt hast).'
     };
   }
   const coachAn = S.settings.coach !== false;
@@ -866,21 +912,21 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
       const rMax = st.repMax != null ? st.repMax : repMax;
       return {
         typ: 'neu', reha: { stufe: st.nr, stufeName: st.name, ampel: 'unbekannt' },
-        text: 'Erstes Mal — vorsichtiges Gewicht für ' + repRangeText(rMin, rMax) + ' finden',
-        grund: 'Reha-Modus, Stufe ' + st.nr + ' („' + st.name + '"). ' + st.ziel + ' ' + st.erklaerung +
+        text: 'Erstes Mal – vorsichtiges Gewicht für ' + repRangeText(rMin, rMax) + ' finden',
+        grund: 'Reha-Modus, Stufe ' + st.nr + ' („' + st.name + '“). ' + st.ziel + ' ' + st.erklaerung +
                ' Nimm für die erste Einheit ein Gewicht, bei dem ' + rMax + ' Wiederholungen im Tempo 3 s hoch / 3 s runter ' +
-               'klar machbar sind — die erste Einheit ist eine Messung, kein Test. Gesteigert wird ab der nächsten, ' +
+               'klar machbar sind – die erste Einheit ist eine Messung, kein Test. Gesteigert wird ab der nächsten, ' +
                'und nur wenn Schmerz und Morgen-Check es hergeben.',
         hinweis: [
           ['Tempo', '3 s hoch, 3 s runter. Die Sehne reagiert auf hohe Spannung über Zeit, nicht auf Schwung (Kongsgaard et al. 2009).'],
           ['Isometrie', st.isometrie],
-          ['Danach', 'Schmerzwert 0–10 eintragen — und morgen früh den Morgen-Check.']
+          ['Danach', 'Schmerzwert 0–10 eintragen – und morgen früh den Morgen-Check.']
         ]
       };
     }
     return {
-      typ: 'neu', text: 'Erstes Mal — Arbeitsgewicht für ' + repRangeText(repMin, repMax) + ' finden',
-      grund: coachAn ? ('Kategorie: ' + k.label + '. Empfohlener Zielbereich: ' + k.repMin + '–' + k.repMax + ' Wdh., Satzpause ~' + fmtMinSek(Coach.pauseFuer(ex, pauseDelta())) + ' min. Wähle ein Gewicht, mit dem du das untere Ziel technisch sauber schaffst — gesteigert wird ab der nächsten Einheit automatisch.') : null
+      typ: 'neu', text: 'Erstes Mal – Arbeitsgewicht für ' + repRangeText(repMin, repMax) + ' finden',
+      grund: coachAn ? ('Kategorie: ' + k.label + '. Empfohlener Zielbereich: ' + k.repMin + '–' + k.repMax + ' Wdh., Satzpause ~' + fmtMinSek(Coach.pauseFuer(ex, pauseDelta())) + '\u00a0min. Wähle ein Gewicht, mit dem du das untere Ziel technisch sauber schaffst – gesteigert wird ab der nächsten Einheit automatisch.') : null
     };
   }
   const ws = workingSets(sess[sess.length - 1].wex);
@@ -923,9 +969,9 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
       typ: 'wdh', kg: topKg, reps: topReps,
       text: fmtKg(topKg) + ' kg × ' + topReps + ' Wdh. bestätigen',
       hinweis: [
-        ['Gewicht', fmtKg(topKg) + ' kg — unverändert.'],
+        ['Gewicht', fmtKg(topKg) + ' kg – unverändert.'],
         ['Wiederholungen', topReps + ' im besten Satz, also wie letztes Mal.'],
-        ['Warum nicht mehr', 'Ein einzelner guter Tag ist noch kein Kraftzuwachs. Steht die Leistung ein zweites Mal — oder trägst du sie mit RPE ≤ 8 ein — geht das Gewicht hoch.']
+        ['Warum nicht mehr', 'Ein einzelner guter Tag ist noch kein Kraftzuwachs. Steht die Leistung ein zweites Mal – oder trägst du sie mit RPE ≤ 8 ein – geht das Gewicht hoch.']
       ]
     };
   }
@@ -939,7 +985,7 @@ function progressionFor(exId, repMin, repMax, wex, extra) {
           text: 'Deload: ' + fmtKg(deload) + ' kg × ' + repMin + ' Wdh.',
           hinweis: [
             ['Gewicht', fmtKg(deload) + ' kg statt ' + fmtKg(topKg) + ' kg.'],
-            ['Wiederholungen', repMin + ' im ersten Satz — mit dem leichteren Gewicht muss das Ziel wieder stehen.'],
+            ['Wiederholungen', repMin + ' im ersten Satz – mit dem leichteren Gewicht muss das Ziel wieder stehen.'],
             ['Sätze', 'Unverändert. Nur die Intensität sinkt, nicht das Volumen.'],
             ['Anstrengung', '2–3 Wiederholungen in Reserve. Ein Deload bis ans Versagen ist keiner.'],
             ['Danach', 'Nächste Einheit wieder ' + fmtKg(topKg) + ' kg anpeilen.']
@@ -1103,10 +1149,10 @@ function rehaSchmerzSheet(mg, exId) {
   const aktiv = rehaHeuteWert(mg, exId);
   return openSheet(
     '<div class="sheet-title">Wie war das Knie?</div>' +
-    '<div class="sheet-sub">' + (ex ? esc(ex.name) + ' — s' : 'S') + 'tärkster Schmerz während und direkt nach der Übung.</div>' +
-    rehaSkalaHtml('reha-schmerz-set', mg, exId, aktiv, ['0 — nichts gespürt', '10 — maximal']) +
+    '<div class="sheet-sub">' + (ex ? esc(ex.name) + ' – s' : 'S') + 'tärkster Schmerz während und direkt nach der Übung.</div>' +
+    rehaSkalaHtml('reha-schmerz-set', mg, exId, aktiv, ['0 – nichts gespürt', '10 – maximal']) +
     '<div class="info-box">Bis <b>' + Coach.REHA_SCHMERZ_OK + '/10</b> wird weiter gesteigert. ' +
-    'Bis <b>' + Coach.REHA_SCHMERZ_MAX + '/10</b> ist die Belastung erlaubt, aber ohne Steigerung — ' +
+    'Bis <b>' + Coach.REHA_SCHMERZ_MAX + '/10</b> ist die Belastung erlaubt, aber ohne Steigerung – ' +
     'Training mit Schmerz in diesem Bereich schadet nicht und schlägt Schonung sogar deutlich (Silbernagel et al. 2007). ' +
     'Darüber war die Last zu hoch.</div>' +
     '<div class="sheet-actions"><button class="btn" data-action="sheet-close">Später</button></div>');
@@ -1116,11 +1162,11 @@ function rehaMorgenSheet(mg) {
   const sess = rehaSessions(mg);
   const letzte = sess.length ? sess[sess.length - 1] : null;
   return openSheet(
-    '<div class="sheet-title">Morgen-Check — ' + esc(mg) + '</div>' +
+    '<div class="sheet-title">Morgen-Check: ' + esc(mg) + '</div>' +
     '<div class="sheet-sub">Wie fühlt es sich <b>jetzt</b> an, nach dem Training von gestern' +
     (letzte ? ' (Schmerz damals ' + letzte.schmerz + '/10)' : '') + '?</div>' +
-    rehaSkalaHtml('reha-morgen-set', mg, null, null, ['0 — wie immer', '10 — maximal']) +
-    '<div class="info-box">Dein Ausgangswert steht auf <b>' + (cfg.basis || 0) + '/10</b> — verglichen wird die Veränderung dagegen. ' +
+    rehaSkalaHtml('reha-morgen-set', mg, null, null, ['0 – wie immer', '10 – maximal']) +
+    '<div class="info-box">Dein Ausgangswert steht auf <b>' + (cfg.basis || 0) + '/10</b> – verglichen wird die Veränderung dagegen. ' +
     'Bis +1 Punkt ist normal, ab <b>+2</b> war die gestrige Belastung zu hoch und der Coach nimmt die Last zurück. ' +
     'Dieser Wert am Morgen danach ist das schärfere der beiden Signale: Sehnengewebe reagiert verzögert.</div>' +
     '<div class="sheet-actions"><button class="btn" data-action="sheet-close">Später</button></div>');
@@ -1134,33 +1180,30 @@ function rehaDetailHtml(mg) {
   const ampel = Coach.rehaAmpel(w.schmerz, w.morgenDelta);
   const check = Coach.rehaStufenCheck(w.stufe, w.tageInStufe, w.gruenSerie);
   const tut = Coach.rehaTutWoche(rehaTutWocheSek(mg));
-  let h = '<div class="sheet-title">Reha — ' + esc(mg) + '</div>';
+  let h = '<div class="sheet-title">Reha: ' + esc(mg) + '</div>';
   h += '<div class="card reha-karte">' +
     '<div class="reha-kopf"><span class="reha-ampel ' + ampel.farbe + '"></span>' +
-    '<div><div class="li-title li-title-sm">Stufe ' + st.nr + ' — ' + esc(st.name) + '</div>' +
+    '<div><div class="li-title li-title-sm">Stufe ' + st.nr + ': ' + esc(st.name) + '</div>' +
     '<div class="li-sub li-sub-wrap">' + esc(st.kurz) + '</div></div></div>' +
-    '<div class="mini-note">' + esc(ampel.text) + ' · seit ' + w.tageInStufe + ' ' + (w.tageInStufe === 1 ? 'Tag' : 'Tagen') +
-    ' in dieser Stufe · ' + w.gruenSerie + ' ' + (w.gruenSerie === 1 ? 'Einheit' : 'Einheiten') + ' in Folge grün</div>' +
+    '<div class="mini-note">' + escMass(ampel.text) + ' · seit ' + w.tageInStufe + ' ' + (w.tageInStufe === 1 ? 'Tag' : 'Tagen') +
+    ' in dieser Stufe · ' + w.gruenSerie + '\u00a0' + (w.gruenSerie === 1 ? 'Einheit' : 'Einheiten') + ' in Folge grün</div>' +
     '<div class="mini-note">Sehnen-Belastungszeit diese Woche: <b>' + esc(tut.text) + '</b></div>' +
     '</div>';
-  h += '<div class="info-box">' + esc(st.ziel) + ' ' + esc(st.erklaerung) + '</div>';
+  h += '<div class="info-box">' + escMass(st.ziel) + ' ' + escMass(st.erklaerung) + '</div>';
   h += '<div class="info-box"><b>Isometrie:</b> ' + esc(st.isometrie) + '</div>';
-  h += '<div class="info-box"><b>Sehnen-Belastungszeit:</b> ' + esc(tut.grund) + '</div>';
+  h += '<div class="info-box"><b>Sehnen-Belastungszeit:</b> ' + escMass(tut.grund) + '</div>';
   /* Stufenwechsel */
   if (check.kann) {
-    h += '<div class="card"><div class="li-sub li-sub-wrap">' + esc(check.grund) + '</div>' +
+    h += '<div class="card"><div class="li-sub li-sub-wrap">' + escMass(check.grund) + '</div>' +
       '<button class="btn btn-block btn-primary mt-m" data-action="reha-stufe-vor" data-mg="' + esc(mg) + '">Weiter zu Stufe ' + check.naechste + '</button></div>';
   } else {
-    h += '<div class="mini-note">' + esc(check.grund) + '</div>';
+    h += '<div class="mini-note">' + escMass(check.grund) + '</div>';
   }
   h += '<div class="section-title">Von Hand einstellen</div>';
   h += settingRow('Stufe', 'Normalerweise schlägt der Coach den Wechsel selbst vor',
-    '<select data-rehasel="stufe" data-mg="' + esc(mg) + '">' +
-    [1, 2, 3, 4].map(n => '<option value="' + n + '"' + (w.stufe === n ? ' selected' : '') + '>' +
-      n + ' — ' + Coach.rehaStufe(n).name + '</option>').join('') + '</select>');
+    waehlerHtml('data-rehasel="stufe" data-mg="' + esc(mg) + '"', [1, 2, 3, 4].map(n => [n, n + ' – ' + Coach.rehaStufe(n).name]), w.stufe));
   h += settingRow('Ausgangswert morgens', 'Dein normaler Wert ohne Training (0–10). Der Morgen-Check misst die Abweichung davon.',
-    '<select data-rehasel="basis" data-mg="' + esc(mg) + '">' +
-    [0, 1, 2, 3, 4, 5].map(n => '<option value="' + n + '"' + ((cfg.basis || 0) === n ? ' selected' : '') + '>' + n + '</option>').join('') + '</select>');
+    waehlerHtml('data-rehasel="basis" data-mg="' + esc(mg) + '"', [0, 1, 2, 3, 4, 5].map(n => [n, n]), cfg.basis || 0));
   h += '<div class="row-2 mt-m">' +
     '<button class="btn" data-action="reha-morgen" data-mg="' + esc(mg) + '">Morgen-Check eintragen</button>' +
     '<button class="btn" data-action="reha-schmerz" data-mg="' + esc(mg) + '">Schmerz eintragen</button></div>';
@@ -1171,13 +1214,13 @@ function rehaDetailHtml(mg) {
     letzte.forEach(s => {
       const a = Coach.rehaAmpel(s.schmerz, s.morgenDelta);
       h += '<div class="diff-zeile"><span class="reha-ampel ' + a.farbe + '"></span><span>' +
-        fmtDatumKurz(s.ts) + ' — Belastung ' + s.schmerz + '/10, Morgen danach ' +
+        fmtDatumKurz(s.ts) + ': Belastung ' + s.schmerz + '/10, Morgen danach ' +
         (s.morgen == null ? 'kein Eintrag' : s.morgen + '/10 (' + (s.morgenDelta > 0 ? '+' : '') + s.morgenDelta + ')') +
         '</span></div>';
     });
     h += '</div>';
   }
-  h += '<div class="mini-note">' + esc(Coach.REHA_QUELLEN) + '</div>';
+  h += quellenHtml(Coach.REHA_QUELLEN);
   h += '<div class="sheet-actions"><button class="btn btn-danger" data-action="reha-aus" data-mg="' + esc(mg) + '">Reha-Modus für ' + esc(mg) + ' beenden</button>' +
     '<button class="btn" data-action="sheet-close">Schließen</button></div>';
   return openSheet(h);
@@ -1189,11 +1232,10 @@ function rehaDetailHtml(mg) {
    sonst müsste man erst hineintippen, um zu sehen, ob der Coach gerade bremst. */
 function rehaEinstellungenHtml() {
   const aktive = rehaAktiveGruppen();
-  let h = '<div class="section-title">Reha-Modus</div>';
-  h += '<div class="info-box">Für eine Muskelgruppe, die sich von einer Verletzung erholt: Der Coach steigert dann nur noch, ' +
-    'wenn <b>zwei</b> Dinge stimmen — deine Leistung <i>und</i> die Verträglichkeit (Schmerz während der Übung, Zustand am Morgen danach). ' +
+  let h = infoHtml('Für eine Muskelgruppe, die sich von einer Verletzung erholt.',
+    'Der Coach steigert dann nur noch, wenn <b>zwei</b> Dinge stimmen – deine Leistung <i>und</i> die Verträglichkeit (Schmerz während der Übung, Zustand am Morgen danach). ' +
     'Die Schrittgröße ist auf 5 % gedeckelt, das Tempo auf 3 s hoch / 3 s runter, und die Wiederholungsziele kommen aus der Reha-Stufe. ' +
-    'Alle anderen Muskelgruppen laufen davon völlig unberührt weiter.</div>';
+    'Alle anderen Muskelgruppen laufen davon völlig unberührt weiter.');
   if (aktive.length) {
     aktive.forEach(mg => {
       const w = rehaWerte(mg);
@@ -1201,30 +1243,29 @@ function rehaEinstellungenHtml() {
       const a = Coach.rehaAmpel(w.schmerz, w.morgenDelta);
       h += '<button class="li-item" data-action="reha-detail" data-mg="' + esc(mg) + '">' +
         '<span class="reha-ampel ' + a.farbe + '"></span>' +
-        '<div class="li-main"><div class="li-title li-title-sm">' + esc(mg) + ' · Stufe ' + st.nr + ' — ' + esc(st.name) + '</div>' +
-        '<div class="li-sub li-sub-wrap">' + esc(a.text) + '</div></div><span class="chev">›</span></button>';
+        '<div class="li-main"><div class="li-title li-title-sm">' + esc(mg) + ' · Stufe ' + st.nr + ': ' + esc(st.name) + '</div>' +
+        '<div class="li-sub li-sub-wrap">' + escMass(a.text) + '</div></div>' + CHEV + '</button>';
     });
   }
   if (aktive.length) {
     const rp = rehaPushEinstellung();
-    h += settingRow('Morgen-Erinnerung', 'Push am Morgen nach einer Reha-Einheit. An Tagen ohne offenen Check bleibt es still — eine Meldung, die jeden Tag kommt, wischt man irgendwann ungelesen weg.',
+    h += settingRow('Morgen-Erinnerung', 'Push am Morgen nach einer Reha-Einheit, an allen anderen Tagen bleibt es still',
       switchHtml('rehaPushAktiv', rp.aktiv));
     if (rp.aktiv) {
       h += settingRow('Uhrzeit', 'Je näher am Aufstehen, desto aussagekräftiger ist der Wert',
         '<input class="input-mini input-zeit" type="time" value="' + esc(rp.zeit) + '" data-rehazeit>');
       if (!pushAktiv()) {
-        h += '<div class="info-box">Der Pausen-Push ist noch nicht eingerichtet — ohne ihn gibt es keinen Weckruf aufs gesperrte Telefon. Der Morgen-Check steht dann trotzdem als Karte auf der Startseite, sobald du die App öffnest. Einrichtung weiter unten unter „Pausen-Push".</div>';
+        h += '<div class="info-box">Der Pausen-Push ist noch nicht eingerichtet – ohne ihn gibt es keinen Weckruf aufs gesperrte Handy. Der Morgen-Check steht dann trotzdem als Karte auf der Startseite, sobald du die App öffnest. Einrichtung unter Daten → Strava und Pausen-Push.</div>';
       }
     }
   }
   const offen = MGS.filter(mg => !rehaFuer(mg));
-  h += '<div class="reha-mg-wahl">';
+  h += '<div class="section-title">' + (aktive.length ? 'Weitere Muskelgruppe' : 'Muskelgruppe wählen') + '</div><div class="reha-mg-wahl">';
   offen.forEach(mg => {
-    h += '<button class="reha-mg-btn" data-action="reha-an" data-mg="' + esc(mg) + '">+ ' + esc(mg) + '</button>';
+    h += '<button class="reha-mg-btn" data-action="reha-an" data-mg="' + esc(mg) + '">' + Icons.sym('plus') + esc(mg) + '</button>';
   });
   h += '</div>';
-  h += '<div class="mini-note">' + esc(Coach.REHA_QUELLEN) + '</div>';
-  return h;
+  return h + quellenHtml(Coach.REHA_QUELLEN);
 }
 
 /* ---- Morgen-Erinnerung ----
@@ -1305,8 +1346,8 @@ function rehaProfilHtml() {
        Reha-Stand ist eine Kennzahl unter anderen, keine Sonderwelt. */
     h += '<button class="card reha-profil" data-action="reha-detail" data-mg="' + esc(mg) + '">' +
       '<div class="reha-kopf"><span class="reha-ampel ' + a.farbe + '"></span>' +
-      '<div class="li-main"><div class="li-title">' + esc(mg) + ' · Stufe ' + st.nr + ' — ' + esc(st.name) + '</div>' +
-      '<div class="li-sub li-sub-wrap">' + esc(a.text) + '</div></div><span class="chev">›</span></div></button>';
+      '<div class="li-main"><div class="li-title">' + esc(mg) + ' · Stufe ' + st.nr + ': ' + esc(st.name) + '</div>' +
+      '<div class="li-sub li-sub-wrap">' + escMass(a.text) + '</div></div>' + CHEV + '</div></button>';
     /* Die Zusatzzeile der Kachel ist HTML — eigener Helfer, damit sie dieselbe
        Typografie trägt wie die Deltas bei Tonnage und PRs. */
     const note = (txt, art) => txt ? '<div class="stat-delta ' + (art || 'flat') + '">' + esc(txt) + '</div>' : '';
@@ -1333,7 +1374,7 @@ function rehaProfilHtml() {
         (s.morgen == null ? ' · kein Morgen-Check' : ' · Morgen danach ' + s.morgen + '/10')
     }));
     h += chartCard('Schmerz beim Training · ' + mg,
-      Charts.lineChart({ points: punkte, einheit: '/10', maxIstBest: false,
+      Charts.lineChart({ points: punkte, einheit: '/10', maxIstBest: false, ganz: true, skala: [0, 5],
         leer: 'Noch keine Rückmeldung eingetragen' }),
       'Bis 3 wird gesteigert, bis 5 ist erlaubt, darüber nimmt der Coach die Last zurück.');
     /* Offener Check gehört direkt unter die Zahlen, nicht nur auf die Startseite. */
@@ -1413,8 +1454,16 @@ function burstConfetti() {
   clearTimeout(confettiTimer);
   confettiTimer = setTimeout(() => { c.innerHTML = ''; }, 3400);
 }
+/* Fehlt etwas, sagt der Hinweis was — und der Cursor steht schon im Feld. */
+function fehlt(text, feld) {
+  showToast(text);
+  const f = $(feld);
+  if (f) f.focus();
+}
 let pickerCb = null;
 let sheetCloseTimer = null;
+let sheetWuchs = null;       // laufende Höhenänderung des offenen Sheets
+let sheetVon = null;         // Knopf, der es per Tastatur geöffnet hat
 
 /* --- Weiche Tastatur: das Sheet legt sich davor, nicht darunter ---
  * Ein fixiertes Element hängt am Layout-Viewport, und der schrumpft nicht, wenn
@@ -1443,13 +1492,61 @@ if (window.visualViewport) {
   viewportSync();
 }
 
+/* Doppeltipp: Hat der erste Tipp das Bild gewechselt (neue Ansicht, neues Blatt),
+   galt der zweite an derselben Stelle noch dem alten Knopf. Er darf nicht treffen,
+   was inzwischen dort liegt — sonst übernimmt „Speichern und beenden“ gleich noch
+   den Plan. Ein Tipp an anderer Stelle zählt sofort. */
+let bildNeu = -1e4;          // Zeitpunkt des letzten Bildwechsels
+let druckOrt = null;
+let nachtipp = false;
+document.addEventListener('pointerdown', e => {
+  const vor = druckOrt;
+  druckOrt = { x: e.clientX, y: e.clientY };
+  nachtipp = !!vor && performance.now() - bildNeu < 450 && Math.hypot(e.clientX - vor.x, e.clientY - vor.y) < 40;
+}, true);
+
+let sheetGewarnt = false;    // „Noch nicht gespeichert“ steht schon da
 function openSheet(html) {
   clearTimeout(sheetCloseTimer);
   const s = $('#sheet');
-  s.classList.remove('closing');
-  $('#sheet-content').innerHTML = html;
-  s.classList.remove('hidden');
+  const warOffen = s.classList.contains('auf');
+  const inhalt = $('#sheet-content');
+  const panel = $('#sheet-panel');
+  const titel = () => { const t = inhalt.querySelector('.sheet-title'); return t ? t.textContent : ''; };
+  const vorher = warOffen ? titel() : null;
+  const hoehe = warOffen ? panel.offsetHeight : 0;
+  if (sheetWuchs) { sheetWuchs.cancel(); sheetWuchs = null; }
+  inhalt.innerHTML = html;
+  namenSetzen(inhalt);
+  panel.setAttribute('aria-label', titel());
+  sheetGewarnt = false;
+  s.classList.remove('hidden', 'zieht');
+  s.style.removeProperty('--zug');
+  s.style.removeProperty('--zug-anteil');
   viewportSync();
+  /* Offenes Sheet mit neuem Thema: oben anfangen und weich überblenden. Wird nur
+     derselbe Inhalt aufgefrischt (Reihenfolge, Anzahl), bleibt alles stehen. */
+  inhalt.classList.remove('wechsel');
+  if (vorher !== titel()) {
+    bildNeu = performance.now();
+    panel.scrollTop = 0;
+    if (warOffen) { void inhalt.offsetWidth; inhalt.classList.add('wechsel'); }
+  }
+  /* Der neue Inhalt ist höher oder flacher: Die Oberkante gleitet dorthin, statt zu springen. */
+  const neueHoehe = panel.offsetHeight;
+  if (warOffen && neueHoehe !== hoehe && panel.animate && magBewegung()) {
+    sheetWuchs = panel.animate([{ height: hoehe + 'px' }, { height: neueHoehe + 'px' }], { duration: 320, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+  }
+  void s.offsetWidth;            // Startlage festhalten, damit die Einfahrt eine Strecke hat
+  s.classList.add('auf');
+  /* Der Fokus geht mit ins Sheet: VoiceOver liest den Titel, die Tastatur ist gleich
+     bei den richtigen Knöpfen, und eine offene iPhone-Tastatur macht Platz. */
+  if (vorher !== titel()) {
+    const von = document.activeElement;
+    if (!warOffen) sheetVon = von && von.matches('button:focus-visible') ? von : null;
+    const kopf = inhalt.querySelector('.sheet-title');
+    if (kopf) { kopf.tabIndex = -1; kopf.focus({ preventScroll: true }); }
+  }
 }
 /* Das Sheet fährt auf demselben Weg hinaus, auf dem es hereinkam. Erst danach
    wird der Inhalt geleert — sonst klappt die Fläche mitten in der Ausfahrt zusammen. */
@@ -1457,16 +1554,39 @@ function closeSheet() {
   const s = $('#sheet');
   pickerCb = null;
   if (s.classList.contains('hidden')) return;
+  bildNeu = performance.now();
+  s.classList.remove('auf', 'zieht');
+  if (sheetVon && sheetVon.isConnected) sheetVon.focus({ preventScroll: true });
+  sheetVon = null;
   const fertig = () => {
     s.classList.add('hidden');
-    s.classList.remove('closing');
+    s.style.removeProperty('--zug');
+    s.style.removeProperty('--zug-anteil');
     $('#sheet-content').innerHTML = '';
     if (neueVersionBereit) swNeuladenWennBereit();   // vorgemerktes Update jetzt evtl. einspielen
   };
   if (!magBewegung()) { fertig(); return; }
-  s.classList.add('closing');
   clearTimeout(sheetCloseTimer);
   sheetCloseTimer = setTimeout(fertig, 280);
+}
+/* Wegwischen oder daneben tippen schließt ein Blatt sofort. Steht in einem Feld
+   etwas, das erst der Speichern-Knopf übernimmt, sagt das Blatt es vorher einmal. */
+function sheetZu() {
+  const offen = [...$('#sheet-panel').querySelectorAll('.input[id]:not(select):not([type="file"]):not(#wu-kg)')].some(f => f.value !== f.defaultValue);
+  if (!offen || sheetGewarnt) { closeSheet(); return true; }
+  sheetGewarnt = true;
+  showToast('Noch nicht gespeichert. Noch einmal schließt ohne Speichern.');
+  return false;
+}
+/* VoiceOver: Wo ein Feld keinen eigenen Namen trägt, heißt es wie seine Zeile. */
+function namenSetzen(wurzel) {
+  wurzel.querySelectorAll('input:not([aria-label]), select:not([aria-label]), textarea:not([aria-label])').forEach(f => {
+    const zeile = f.closest('.setting-row, .form-row');
+    const name = zeile && zeile.querySelector('.li-title, label:not(.switch)');
+    if (name) f.setAttribute('aria-label', name.textContent.trim());
+  });
+  /* Die Eingabetaste der iPhone-Tastatur heißt „Fertig“ und schließt sie (keydown unten). */
+  wurzel.querySelectorAll('input:not([enterkeyhint])').forEach(f => f.setAttribute('enterkeyhint', f.type === 'search' ? 'search' : 'done'));
 }
 /* Die Trefferfläche eines Datenpunkts geht über die volle Charthöhe (Daumen statt
    Mauszeiger). Der Tooltip richtet sich deshalb am Fingerpunkt aus, nicht an der Fläche. */
@@ -1499,40 +1619,115 @@ let editDraft = null;    // Arbeitskopie im Verlauf-Editor
 let statMg = 'Alle';
 let statMode = 'saetze';
 
-/* Eintritts-Animation nur bei echtem Ansichtswechsel — nicht bei jedem Satz-Haken.
-   Wer die Ansicht wechselt, setzt dieses Flag; render() verbraucht es einmal. */
-let viewAnim = false;
-function markViewAnim() { viewAnim = true; }
+let datenSub = null;     // null | Schlüssel einer Unterseite in „Daten“
+
 /* Gescrollt wird in #view, nicht im Dokument (App-Hülle, ab v46). */
 function nachOben() { const v = $('#view'); if (v) v.scrollTop = 0; }
+/* Neu zeichnen, ohne dass der Knopf unter dem Daumen wegrutscht: Was über ihm
+   dazukommt oder wegfällt, rollt die Ansicht mit. „+ Satz“ lässt sich so mehrmals
+   tippen, statt beim zweiten Mal die neue Zeile zu treffen. `stelle` ist der neue
+   Index, wenn der Knopf mitwandert. */
+function renderAmKnopf(el, stelle) {
+  const oben = el.getBoundingClientRect().top;
+  const k = ['ex', 'i', 'x'].find(n => el.dataset[n] != null);
+  render();
+  const neu = $('#view [data-action="' + el.dataset.action + '"][data-' + k + '="' + (stelle != null ? stelle : el.dataset[k]) + '"]');
+  if (neu) $('#view').scrollTop += neu.getBoundingClientRect().top - oben;
+}
+/* Wo man gerade ist (ab v48): Name der Ansicht und ihre Tiefe. render() leitet
+   daraus dreierlei ab — ob überhaupt gewechselt wurde, aus welcher Richtung die
+   neue Ansicht hereinkommt und wo sie beim Zurückkommen gestanden hat. */
+function ortJetzt() {
+  if (tab === 'start') {
+    if (S.activeWorkout && zeigeWorkout) return { k: 'start/training-' + S.activeWorkout.startedAt, t: 1 };
+    if (trainSub) return { k: 'start/' + trainSub, t: trainSub === 'tpl-editor' ? 2 : 1 };
+  }
+  if (tab === 'verlauf' && verlaufSub) return { k: 'verlauf/' + verlaufSub.id + (editDraft ? '/edit' : ''), t: editDraft ? 2 : 1 };
+  if (tab === 'uebungen' && uebSub) return { k: 'uebungen/' + uebSub.exId, t: 1 };
+  if (tab === 'daten' && datenSub) return { k: 'daten/' + datenSub, t: 1 };
+  return { k: tab, t: 0 };
+}
+/* Entwürfe (Plan-Editor, Verlauf-Editor) leben nur im Speicher. Wer mit offenen
+   Änderungen geht — Zurück-Knopf, Wischgeste, anderer Tab —, wird einmal gefragt. */
+let entwurfStand = null;     // JSON des Entwurfs beim Öffnen
+let entwurfWeiter = null;    // was nach „Verwerfen“ passieren soll
+function entwurfOffen() {
+  const d = tplDraft || editDraft;
+  return !!d && entwurfStand != null && JSON.stringify(d) !== entwurfStand;
+}
+function entwurfSchuetzen(weiter) {
+  if (!entwurfOffen()) { weiter(); return; }
+  entwurfWeiter = weiter;
+  openSheet('<div class="sheet-title">Änderungen verwerfen?</div>' +
+    '<div class="sheet-sub">Was du hier geändert hast, ist noch nicht gespeichert.</div>' +
+    '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Weiter bearbeiten</button>' +
+    '<button class="btn btn-danger" data-action="entwurf-verwerfen">Verwerfen</button></div>');
+}
+let ort = null;
+const ortScroll = {};     // Ansicht → Scrollposition beim Verlassen
+let randLoesen = () => { };   // bricht die Wischgeste vom Rand ab (setzt der Gesten-Teil)
 function render() {
-  document.querySelectorAll('#tabbar .tab').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
   const v = $('#view');
+  randLoesen();
+  clearTimeout(satzUhr);
+  satzUhr = 0;
+  const neu = ortJetzt();
+  const alt = ort;
+  const gewechselt = !alt || alt.k !== neu.k;
+  if (gewechselt && alt) ortScroll[alt.k] = v.scrollTop;
+  ort = neu;
+  const tabs = [...document.querySelectorAll('#tabbar .tab')];
+  tabs.forEach((b, i) => {
+    const an = b.dataset.tab === tab;
+    b.classList.toggle('active', an);
+    if (an) { b.setAttribute('aria-current', 'page'); $('#tabbar').style.setProperty('--tab-i', i); }
+    else b.removeAttribute('aria-current');
+  });
+  /* Filterreihen behalten ihre Stelle: Der angetippte Chip soll nicht wegspringen. */
+  const reihen = gewechselt ? [] : [...v.querySelectorAll('.chip-row')].map(x => x.scrollLeft);
   if (tab === 'start') v.innerHTML = renderStart();
   else if (tab === 'profil') v.innerHTML = renderProfil();
   else if (tab === 'verlauf') v.innerHTML = renderVerlauf();
   else if (tab === 'uebungen') v.innerHTML = renderUebungen();
   else v.innerHTML = renderDaten();
-  v.classList.remove('enter', 'chart-anim');
-  if (viewAnim) {
-    viewAnim = false;
+  namenSetzen(v);
+  if (reihen.length) v.querySelectorAll('.chip-row').forEach((x, i) => { x.scrollLeft = reihen[i] || 0; });
+  if (gewechselt) entwurfStand = (tplDraft || editDraft) ? JSON.stringify(tplDraft || editDraft) : null;
+  v.classList.remove('enter', 'enter-vor', 'enter-zurueck', 'chart-anim', 'federt');
+  if (gewechselt && alt) {
+    bildNeu = performance.now();
+    const selberTab = alt.k.split('/')[0] === neu.k.split('/')[0];
+    const zurueck = selberTab && neu.t < alt.t;
+    /* Zurück heißt: dorthin, wo man war. Ein laufendes Training steht immer noch
+       an seiner Stelle, egal von wo man kommt. Alles andere beginnt oben. */
+    v.scrollTop = (zurueck || neu.k.indexOf('start/training-') === 0) ? (ortScroll[neu.k] || 0) : 0;
     void v.offsetWidth;                      // Reflow erzwingen, sonst startet die Animation nicht neu
     v.classList.add('enter', 'chart-anim');
+    if (selberTab && neu.t !== alt.t) v.classList.add(zurueck ? 'enter-zurueck' : 'enter-vor');
   }
   renderTimerBar();
   /* Schwebender Rücksprung zum laufenden (minimierten) Training */
   const rs = $('#wo-ruecksprung');
-  if (S.activeWorkout && !(tab === 'start' && zeigeWorkout)) {
+  /* Auf der Startseite steht „Läuft gerade" schon als Karte ganz oben. */
+  if (S.activeWorkout && !(tab === 'start' && (zeigeWorkout || !trainSub))) {
     rs.classList.remove('hidden');
-    rs.textContent = '‹ Zurück zum Training · ' + fmtDauer((Date.now() - S.activeWorkout.startedAt) / 1000);
+    ruecksprungText();
   } else {
     rs.classList.add('hidden');
   }
 }
+function ruecksprungText() {
+  const rs = $('#wo-ruecksprung');
+  const text = S.activeWorkout.name + ' · ' + fmtDauer((Date.now() - S.activeWorkout.startedAt) / 1000);
+  if (rs.textContent !== text) rs.innerHTML = Icons.sym('zurueck') + '<span>' + esc(text) + '</span>';
+}
 function warnHtml(mitExportHinweis) {
-  if (readOnly) return '<div class="warn-banner">Diese Daten stammen aus einer neueren Kraftlog-Version. Änderungen werden nicht gespeichert — bitte zuerst in der neuen Version exportieren.</div>';
-  if (!storageOk) return '<div class="warn-banner">Browser-Speicher nicht verfügbar — Daten gehen beim Schließen verloren. Regelmäßig exportieren!</div>';
-  if (mitExportHinweis && exportOverdue()) return '<div class="warn-banner">Kein Export seit über 7 Tagen — sichere deine Daten unten per Export.</div>';
+  if (readOnly) return '<div class="warn-banner">Diese Daten stammen aus einer neueren Kraftlog-Version. Änderungen werden nicht gespeichert – bitte zuerst in der neuen Version exportieren.</div>';
+  if (!storageOk) return '<div class="warn-banner">Browser-Speicher nicht verfügbar – Daten gehen beim Schließen verloren. Regelmäßig exportieren!</div>';
+  const knopf = text => '<button class="warn-banner warn-knopf" data-action="sicherung-oeffnen"><span>' + text + '</span>' + Icons.sym('weiter', 'chev') + '</button>';
+  if (speicherVoll) { save(); speicherPruefen(JSON.stringify(S)); }   // inzwischen wieder Platz?
+  if (speicherVoll) return knopf('Der Speicher ist voll, Neues wird nicht mehr gesichert. Bitte jetzt exportieren.');
+  if (mitExportHinweis && exportOverdue()) return knopf(S.settings.lastExport ? 'Dein letzter Export ist über 7 Tage her. Jetzt exportieren?' : 'Du hast deine Daten noch nie exportiert. Jetzt exportieren?');
   return '';
 }
 function exportOverdue() {
@@ -1595,46 +1790,46 @@ function gokuSpruchHome() {
   const tageSeit = letztes ? Math.floor((Date.now() - letztes.startedAt) / TAG_MS) : null;
 
   if (!S.workouts.length && !S.templates.length) {
-    return 'Hi, ich bin Goku! Leg einen Plan an und lass uns zusammen trainieren — jeder fängt mal klein an, sogar ich.';
+    return 'Hi, ich bin Goku! Leg einen Plan an und lass uns zusammen trainieren – jeder fängt mal klein an, sogar ich.';
   }
   if (heuteTrainiert) {
     return gokuWahl([
-      'Training erledigt — super gemacht! Jetzt hast du dir einen riesigen Berg Essen verdient.',
+      'Training erledigt – super gemacht! Jetzt hast du dir einen riesigen Berg Essen verdient.',
       'Stark! Für heute hast du alles gegeben. Ausruhen, essen, wachsen.',
       'Sauber abgeliefert! So wirst du jeden Tag ein Stück stärker.'
     ]);
   }
   if (wpHeuteTpl) {
     return gokuWahl([
-      'Heute steht „' + wpHeuteTpl.name + '" an — los geht\'s, ich wärme mich schon mal auf!',
-      '„' + wpHeuteTpl.name + '" wartet auf dich. Ein Training auslassen? Würde ich nie — höchstens ein Essen. Nein, auch das nicht.',
-      'Zeit für „' + wpHeuteTpl.name + '"! Jeder Satz bringt dich näher an dein stärkstes Ich.'
+      'Heute steht „' + wpHeuteTpl.name + '“ an – los geht’s, ich wärme mich schon mal auf!',
+      '„' + wpHeuteTpl.name + '“ wartet auf dich. Ein Training auslassen? Würde ich nie – höchstens ein Essen. Nein, auch das nicht.',
+      'Zeit für „' + wpHeuteTpl.name + '“! Jeder Satz bringt dich näher an dein stärkstes Ich.'
     ]);
   }
   const wp = wochenplanStatus();
   const zuWenig = wp.zugewiesen ? wp.zeilen.find(z => z.status === 'wenig' && !z.reha) : null;
   if (zuWenig) {
     const fehlt = Math.ceil(zuWenig.diff);
-    return 'Dein Wochenplan ist fast perfekt — nur bei ' + zuWenig.mg + ' ist noch Luft: ' +
+    return 'Dein Wochenplan ist fast perfekt – nur bei ' + zuWenig.mg + ' ist noch Luft: ' +
       fehlt + (fehlt === 1 ? ' Satz' : ' Sätze') + ' mehr pro Woche, dann passt es!';
   }
   if (tageSeit != null && tageSeit >= 4) {
     return gokuWahl([
-      'Schon ' + tageSeit + ' Tage kein Training — dein Training vermisst dich! Und ich auch.',
-      tageSeit + ' Tage Pause? Zeit, wieder anzugreifen — Stärke wartet nicht.',
+      'Schon ' + tageSeit + ' Tage kein Training – dein Training vermisst dich! Und ich auch.',
+      tageSeit + ' Tage Pause? Zeit, wieder anzugreifen – Stärke wartet nicht.',
       'Hey, ' + tageSeit + ' Tage ohne Training! Selbst an Ruhetagen träume ich vom nächsten Satz.'
     ]);
   }
   if (wpAktiv) {
     return gokuWahl([
-      'Heute ist Ruhetag — Erholung macht stärker, glaub mir. Iss ordentlich!',
+      'Heute ist Ruhetag – Erholung macht stärker, glaub mir. Iss ordentlich!',
       'Ruhetag! Muskeln wachsen in der Pause. Morgen greifen wir wieder an.',
       'Heute wird regeneriert. Auch die stärksten Kämpfer brauchen Pausen.'
     ]);
   }
   return gokuWahl([
     'Bereit, wenn du es bist! Lass uns stärker werden.',
-    'Ein guter Tag, um an die eigenen Grenzen zu gehen — und darüber hinaus!',
+    'Ein guter Tag, um an die eigenen Grenzen zu gehen – und darüber hinaus!',
     'Training ist wie ein Turnier: Es zählt, dass du antrittst.'
   ]);
 }
@@ -1642,7 +1837,7 @@ function gokuSpruchWorkout(w) {
   const prs = allPrEvents().filter(ev => ev.w.id === w.id).length;
   if (prs) {
     return gokuWahl([
-      'WOW! ' + prs + ' neue Bestleistung' + (prs > 1 ? 'en' : '') + '! Du wirst ja fast so stark wie ich — fast!',
+      'WOW! ' + prs + ' neue Bestleistung' + (prs > 1 ? 'en' : '') + '! Du wirst ja fast so stark wie ich – fast!',
       prs + ' neue' + (prs > 1 ? '' : 'r') + ' Rekord' + (prs > 1 ? 'e' : '') + '! Genau so durchbricht man die eigenen Grenzen. Weiter so!'
     ]);
   }
@@ -1651,11 +1846,11 @@ function gokuSpruchWorkout(w) {
     : null;
   if (vorher && workoutVolume(w) > workoutVolume(vorher)) {
     return 'Stark! Mehr Volumen als beim letzten Mal (' + fmtVol(workoutVolume(w)) + ' statt ' +
-      fmtVol(workoutVolume(vorher)) + ') — genau so wird man stärker!';
+      fmtVol(workoutVolume(vorher)) + ') – genau so wird man stärker!';
   }
   return gokuWahl([
-    'Super gemacht! Training geschafft — jetzt hast du dir eine riesige Portion Essen verdient.',
-    'Sauber durchgezogen! Ruh dich aus und iss ordentlich — Muskeln wachsen in der Pause.',
+    'Super gemacht! Training geschafft – jetzt hast du dir eine riesige Portion Essen verdient.',
+    'Sauber durchgezogen! Ruh dich aus und iss ordentlich – Muskeln wachsen in der Pause.',
     'Klasse Training! Jeder abgehakte Satz zählt. Ich bin stolz auf dich!'
   ]);
 }
@@ -1668,62 +1863,120 @@ function renderStart() {
   if (trainSub === 'wochenplan') return renderWochenplan();
 
   const heute = new Date().toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' });
-  let h = '<h1 class="view-title">Workout starten<small>' + esc(heute) + '</small></h1>' + warnHtml();
+  let h = '<div class="view-datum">' + esc(heute) + '</div><h1 class="view-title">Training</h1>' + warnHtml();
   /* Der Morgen-Check steht ganz oben und vor allem anderen: Er ist nur heute
      früh etwas wert und geht sonst im Tagesablauf unter. */
   rehaMorgenOffen().forEach(mg => {
     h += '<button class="card reha-morgen-karte" data-action="reha-morgen" data-mg="' + esc(mg) + '">' +
-      '<div class="li-main"><div class="li-sub">Morgen-Check · ' + esc(mg) + '</div>' +
-      '<div class="li-title">Wie fühlt es sich heute an?</div>' +
-      '<div class="li-sub li-sub-wrap">Gestern trainiert — der Zustand am Morgen danach entscheidet, ob heute gesteigert wird.</div></div>' +
-      '<span class="reha-morgen-cta">Eintragen ›</span></button>';
+      '<span class="li-icon">' + Icons.sym('reha') + '</span>' +
+      '<div class="li-main"><div class="li-title">Morgen-Check · ' + esc(mg) + '</div>' +
+      '<div class="li-sub li-sub-wrap">Gestern trainiert. Wie es sich heute anfühlt, entscheidet, ob gesteigert wird.</div></div>' +
+      CHEV + '</button>';
   });
-  /* Goku begrüßt nur, wenn KEIN Training läuft (auch kein minimiertes) */
-  if (!S.activeWorkout && S.settings.goku !== false) h += gokuKarte(gokuSpruchHome());
-  /* Heutiger Tag laut Wochenplan */
-  const wpHeuteTpl = S.templates.find(t => t.id === S.wochenplan[heuteWpTag()]);
-  const wpAktiv = WP_TAGE.some(t => S.templates.some(x => x.id === S.wochenplan[t]));
-  if (wpHeuteTpl) {
-    const heuteErledigt = S.workouts.some(w => w.templateId === wpHeuteTpl.id && w.startedAt >= startOfDay(Date.now()));
-    h += '<div class="card wp-heute">' +
-      '<div class="li-main"><div class="li-sub">Heute laut Wochenplan</div><div class="li-title">' + esc(wpHeuteTpl.name) + '</div></div>' +
-      (heuteErledigt
-        ? '<span class="tag tag-gruen tag-erledigt">Erledigt ✓</span>'
-        : '<button class="btn btn-small btn-primary" data-action="wo-start" data-tpl="' + esc(wpHeuteTpl.id) + '">Start</button>') +
-      '</div>';
-  } else if (wpAktiv) {
-    h += '<div class="card"><div class="li-sub li-sub-wrap">Heute laut Wochenplan: <b>Ruhetag</b> — gute Erholung!</div></div>';
-  }
-  h += '<div class="section-head"><span class="section-title">Meine Workouts</span>' +
-    '<button class="linklike linklike-sm" data-action="tpl-new">+ Neu</button>' +
-    '<button class="linklike linklike-sm" data-action="tpl-mehr">Mehr …</button></div>';
-  h += '<div class="tpl-grid">';
-  for (const tpl of S.templates) {
-    const letzte = [...S.workouts].reverse().find(w => w.templateId === tpl.id);
-    h += '<div class="tpl-wrap">' +
-      '<button class="tpl-box" data-action="wo-start" data-tpl="' + esc(tpl.id) + '">' +
-      '<div class="tpl-box-name">' + esc(tpl.name) + '</div>' +
-      '<div class="tpl-box-sub">' + tpl.exercises.length + ' Übungen · ' + saetzeVon(tpl) + ' Sätze</div>' +
-      (letzte ? '<div class="tpl-box-sub">zuletzt ' + relTage(letzte.startedAt) + '</div>' : '') +
-      '<div class="tpl-box-cta">Starten ›</div></button>' +
-      '<button class="tpl-menu" data-action="tpl-menu" data-id="' + esc(tpl.id) + '" aria-label="Optionen für ' + esc(tpl.name) + '">⋯</button></div>';
-  }
-  h += '<button class="tpl-box" data-action="wo-start">' +
-    '<div class="tpl-box-name">Freies Training</div><div class="tpl-box-sub">ohne Vorlage</div>' +
-    '<div class="tpl-box-cta">Starten ›</div></button>';
-  h += '<button class="tpl-box tpl-box-lauf" data-action="run-add">' +
-    '<div class="tpl-box-name">Lauf</div><div class="tpl-box-sub">Distanz &amp; Zeit</div>' +
-    '<div class="tpl-box-cta">Eintragen ›</div></button>';
-  h += '</div>';
-  if (!S.templates.length) {
-    h += leerHtml('hantel', 'Noch keine eigenen Workouts',
-      'Lege Vorlagen an (z. B. Push / Pull / Beine) — dann startest du mit einem Tap und siehst pro Übung die Werte vom letzten Mal.',
+  h += heuteKarte();
+  if (S.templates.length || S.workouts.length) h += wochenStreifen();
+  h += '<div class="section-head"><span class="section-title">Meine Pläne</span>' +
+    '<button class="rund-btn" data-action="tpl-new" aria-label="Neuen Plan anlegen">' + Icons.sym('plus') + '</button>' +
+    '<button class="rund-btn" data-action="tpl-mehr" aria-label="Pläne verwalten">' + Icons.sym('mehr') + '</button></div>';
+  if (S.templates.length) {
+    h += '<div class="tpl-grid">';
+    for (const tpl of S.templates) {
+      const letzte = [...S.workouts].reverse().find(w => w.templateId === tpl.id);
+      h += '<div class="tpl-wrap">' +
+        '<button class="tpl-box" data-action="wo-start" data-tpl="' + esc(tpl.id) + '" aria-label="' + esc(tpl.name) + ' starten">' +
+        '<div class="tpl-box-name">' + esc(tpl.name) + '</div>' +
+        '<div class="tpl-box-sub">' + zaehl(tpl.exercises.length, 'Übung', 'Übungen') + ' · ' + zaehl(saetzeVon(tpl), 'Satz', 'Sätze') + '</div>' +
+        '<div class="tpl-box-fuss"><span>' + (letzte ? relTage(letzte.startedAt) : 'noch nie') + '</span>' +
+        '<span class="tpl-box-start">' + Icons.sym('start') + '</span></div></button>' +
+        '<button class="tpl-menu" data-action="tpl-menu" data-id="' + esc(tpl.id) + '" aria-label="Optionen für ' + esc(tpl.name) + '">' + Icons.sym('mehr') + '</button></div>';
+    }
+    h += '</div>';
+  } else {
+    h += leerHtml('hantel', 'Noch keine Pläne',
+      'Lege dir Pläne an, zum Beispiel Push, Pull und Beine. Du startest sie dann mit einem Tippen.',
       '<button class="btn btn-primary" data-action="tpl-new">Ersten Plan anlegen</button>');
   }
-  const wpStatus = wochenplanStatus();
-  h += '<button class="btn btn-block wp-btn" data-action="wochenplan">Wochenplan' +
-    (wpStatus.zugewiesen && wpStatus.warnungen ? ' <span class="tag tag-orange">' + wpStatus.warnungen + ' ' + (wpStatus.warnungen === 1 ? 'Hinweis' : 'Hinweise') + '</span>' : '') + '</button>';
+  h += '<div class="tpl-frei"><button class="li-item" data-action="wo-start"><span class="li-icon">' + Icons.sym('hantel') + '</span>' +
+    '<div class="li-main"><div class="li-title">Freies Training</div><div class="li-sub">ohne Plan starten</div></div>' + CHEV + '</button>' +
+    '<button class="li-item" data-action="run-add"><span class="li-icon gruen">' + Icons.sym('laufen') + '</span>' +
+    '<div class="li-main"><div class="li-title">Lauf eintragen</div><div class="li-sub">Distanz und Zeit</div></div>' + CHEV + '</button></div>';
   return h;
+}
+const CHEV = '<span class="chev">' + Icons.sym('weiter') + '</span>';
+/* Die eine Karte, wegen der man die App öffnet (ab v48): Was steht heute an?
+   Reihenfolge der Fälle: läuft gerade → erledigt → geplant → Ruhetag. Goku spricht
+   in derselben Karte, statt sich mit einer eigenen davorzuschieben. */
+function heuteKarte() {
+  const aw = S.activeWorkout;
+  if (aw) {
+    return '<div class="card held"><div class="held-auge">Läuft gerade</div><div class="held-name">' + esc(aw.name) + '</div>' +
+      '<div class="held-sub"><span id="wo-elapsed">' + fmtDauer((Date.now() - aw.startedAt) / 1000) + '</span> · ' + abgehakteSaetze(aw) + '</div>' +
+      '<button class="btn btn-primary btn-block" data-action="wo-zurueck">' + Icons.sym('start') + 'Fortsetzen</button></div>';
+  }
+  const goku = S.settings.goku !== false ? gokuKarte(gokuSpruchHome()) : '';
+  const tpl = S.templates.find(t => t.id === S.wochenplan[heuteWpTag()]);
+  const wpAktiv = WP_TAGE.some(t => S.templates.some(x => x.id === S.wochenplan[t]));
+  if (tpl) {
+    const zahlen = zaehl(tpl.exercises.length, 'Übung', 'Übungen') + ' · ' + zaehl(saetzeVon(tpl), 'Satz', 'Sätze');
+    const fertig = S.workouts.some(w => w.templateId === tpl.id && w.startedAt >= startOfDay(Date.now()));
+    if (fertig) {
+      return '<div class="card held held-fertig">' + goku + '<div class="held-auge">' + Icons.sym('haken') + 'Heute erledigt</div>' +
+        '<div class="held-name">' + esc(tpl.name) + '</div><div class="held-sub">' + naechstesTraining() + '</div></div>';
+    }
+    return '<div class="card held">' + goku + '<div class="held-auge">Heute im Plan</div><div class="held-name">' + esc(tpl.name) + '</div>' +
+      '<div class="held-sub">' + zahlen + '</div>' +
+      '<button class="btn btn-primary btn-block" data-action="wo-start" data-tpl="' + esc(tpl.id) + '">' + Icons.sym('start') + 'Training starten</button></div>';
+  }
+  if (wpAktiv) {
+    return '<div class="card held">' + goku + '<div class="held-auge">Heute im Plan</div><div class="held-name">Ruhetag</div>' +
+      '<div class="held-sub">' + naechstesTraining() + '</div></div>';
+  }
+  return goku ? '<div class="card held held-goku">' + goku + '</div>' : '';
+}
+function abgehakteSaetze(aw) {
+  let da = 0, alle = 0;
+  aw.exercises.forEach(wex => wex.sets.forEach(s => { if (!s.warmup) { alle++; if (s.done === true) da++; } }));
+  return da + ' von ' + zaehl(alle, 'Satz', 'Sätzen');
+}
+/* „Nächstes Training: morgen, Push" — aus dem Wochenplan, höchstens eine Woche voraus. */
+function naechstesTraining() {
+  const h = WP_TAGE.indexOf(heuteWpTag());
+  for (let i = 1; i <= 7; i++) {
+    const tag = WP_TAGE[(h + i) % 7];
+    const t = S.templates.find(x => x.id === S.wochenplan[tag]);
+    if (t) return 'Nächstes Training: ' + (i === 1 ? 'morgen' : (i === 7 ? 'in einer Woche' : WP_LABEL[tag])) + ', ' + esc(t.name);
+  }
+  return '';
+}
+/* Menüzeile im Sheet: Symbol, Text, Ziel. `daten` sind fertige data-Attribute. */
+function menueZeile(symbol, text, aktion, daten, opt) {
+  const o = opt || {};
+  return '<button class="li-item' + (o.gefahr ? ' gefahr' : '') + '" data-action="' + aktion + '"' + (daten || '') + '>' +
+    '<span class="menue-icon">' + Icons.sym(symbol) + '</span><span class="li-title">' + text + '</span>' +
+    (o.wert ? '<span class="li-side">' + o.wert + '</span>' : '') + '</button>';
+}
+function menueHtml(zeilen) { return '<div class="menue">' + zeilen.filter(Boolean).join('') + '</div>'; }
+/* Diese Woche auf einen Blick; Antippen öffnet den Wochenplan. */
+function wochenStreifen() {
+  const heute = WP_TAGE.indexOf(heuteWpTag());
+  const jetzt = new Date();
+  /* Über das Datum statt über 24-Stunden-Schritte: bleibt in der Umstellungswoche richtig. */
+  const tagVon = i => new Date(jetzt.getFullYear(), jetzt.getMonth(), jetzt.getDate() - heute + i).getTime();
+  const st = wochenplanStatus();
+  let fertigN = 0, planN = 0, tage = '';
+  WP_TAGE.forEach((t, i) => {
+    const fertig = S.workouts.some(w => w.startedAt >= tagVon(i) && w.startedAt < tagVon(i + 1));
+    const plan = S.templates.find(x => x.id === S.wochenplan[t]);
+    if (fertig) fertigN++;
+    if (plan) planN++;
+    tage += '<span class="woche-tag' + (plan ? ' plan' : '') + (fertig ? ' fertig' : '') + (i === heute ? ' heute' : '') + '">' +
+      WP_LABEL[t].slice(0, 2) + '<span class="woche-punkt">' + (fertig ? Icons.sym('haken') : '') + '</span></span>';
+  });
+  const stand = planN ? fertigN + ' von ' + planN + ' Trainings' : (fertigN ? fertigN + (fertigN === 1 ? ' Training' : ' Trainings') : 'noch kein Wochenplan');
+  return '<button class="card card-tap woche" data-action="wochenplan" aria-label="Wochenplan öffnen, diese Woche ' + stand + '">' +
+    '<div class="woche-kopf"><div class="li-main"><div class="li-title">Diese Woche</div><div class="li-sub">' + stand + '</div></div>' +
+    (st.warnungen ? '<span class="tag tag-orange">' + st.warnungen + (st.warnungen === 1 ? ' Hinweis' : ' Hinweise') + '</span>' : '') +
+    CHEV + '</div><div class="woche-tage" aria-hidden="true">' + tage + '</div></button>';
 }
 
 /* ---------- Wochenplan + Volumen-Analyse ---------- */
@@ -1793,7 +2046,7 @@ function volZeile(z) {
   } else if (z.stufe === 'viel') {
     statusHtml = '<div class="vol-status st-viel">' + z.diff + ' über dem Bereich. Hier kosten Sätze viel Erholung und bringen wenig.' + reha + '</div>';
   } else if (z.stufe === 'optional') {
-    statusHtml = '<div class="vol-status vol-status-off">Optional — nicht im Plan</div>';
+    statusHtml = '<div class="vol-status vol-status-off">Optional, nicht im Plan</div>';
   } else if (z.stufe === 'solide') {
     statusHtml = '<div class="vol-status st-ok">Solide. Mehr bringt hier nur noch wenig.</div>';
   } else {
@@ -1812,7 +2065,7 @@ function volZeile(z) {
     '<span class="vol-ziel">/ ' + (z.z.min > 0 ? z.z.min + '–' + z.z.max : 'bis ' + z.z.max) + ' Sätze</span></div>' +
     '<div class="vol-bar"><div class="vol-zone" style="left:' + pct(z.z.min) + '%;width:' + pct(z.z.max - z.z.min) + '%"></div>' +
     (mit ? '<div class="vol-fill vol-fill-mit" style="width:' + pct(z.v.gezaehlt) + '%"></div>' : '') +
-    '<div class="vol-fill ' + cls + '" style="width:' + pct(z.ist) + '%"></div>' +
+    (z.ist > 0 ? '<div class="vol-fill ' + cls + '" style="width:' + pct(z.ist) + '%"></div>' : '') +
     '<div class="vol-marke" style="left:' + pct(z.z.ziel) + '%"></div></div>' +
     statusHtml + mitHtml +
     '<button class="linklike linklike-sm linklike-block" data-action="wp-detail" data-mg="' + esc(z.mg) + '">Zusammensetzung anzeigen</button></div>';
@@ -1821,33 +2074,33 @@ function volZeile(z) {
 const CHECK_TAG = {
   viel:    ['Sätze streichen', 'tag-orange'],
   einheit: ['Verteilen', 'tag-orange'],
-  wenig:   ['Ergänzen', 'tag-lauf'],
-  kraft:   ['Kraftziel', 'tag-lauf']
+  wenig:   ['Ergänzen', 'tag-orange'],
+  kraft:   ['Kraftziel', '']
 };
 function checkKarte(p) {
   const t = CHECK_TAG[p.art] || ['Hinweis', ''];
   return '<div class="card check-karte">' +
     '<div class="check-kopf"><span class="tag ' + t[1] + '">' + t[0] + '</span></div>' +
-    '<div class="li-title li-title-sm">' + esc(p.titel) + '</div>' +
-    (p.zeilen || []).map(z => '<div class="diff-zeile"><span class="diff-punkt" aria-hidden="true"></span><span>' + esc(z) + '</span></div>').join('') +
-    '<div class="li-sub li-sub-wrap check-text">' + esc(p.text) + '</div></div>';
+    '<div class="li-title li-title-sm">' + escMass(p.titel) + '</div>' +
+    (p.zeilen || []).map(z => '<div class="diff-zeile"><span class="diff-punkt" aria-hidden="true"></span><span>' + escMass(z) + '</span></div>').join('') +
+    '<div class="li-sub li-sub-wrap check-text">' + escMass(p.text) + '</div></div>';
 }
 function renderWochenplan() {
-  let h = '<button class="back-btn" data-action="train-home">‹ Training</button><h1 class="view-title">Wochenplan</h1>' +
-    '<div class="mini-note mini-note-lead">Tippe auf einen Tag, um ihm einen Plan zuzuweisen. Kein Plan = Ruhetag.</div>';
+  let h = '<button class="back-btn" data-action="train-home">' + Icons.sym('zurueck') + 'Training</button><h1 class="view-title view-title-sm">Wochenplan</h1>' +
+    '<div class="mini-note mini-note-lead">Tippe auf einen Tag, um ihm einen Plan zuzuweisen. Tage ohne Plan sind Ruhetage.</div>';
   const heute = heuteWpTag();
   for (const tag of WP_TAGE) {
     const tpl = S.templates.find(t => t.id === S.wochenplan[tag]);
-    h += '<button class="li-item" style="min-height:52px" data-action="wp-tag" data-tag="' + tag + '">' +
+    h += '<button class="li-item" data-action="wp-tag" data-tag="' + tag + '">' +
       '<div class="li-main"><div class="li-title li-title-sm">' + WP_LABEL[tag] +
-      (tag === heute ? ' <span class="tag tag-lauf" style="margin-left:4px">heute</span>' : '') + '</div>' +
+      (tag === heute ? ' <span class="tag tag-heute">heute</span>' : '') + '</div>' +
       '<div class="li-sub">' + (tpl ? esc(tpl.name) : 'Ruhetag') + '</div></div>' +
-      (tpl ? '<span class="tag">' + saetzeVon(tpl) + ' Sätze</span>' : '') + '<span class="chev">›</span></button>';
+      (tpl ? '<span class="tag">' + zaehl(saetzeVon(tpl), 'Satz', 'Sätze') + '</span>' : '') + CHEV + '</button>';
   }
   const st = wochenplanStatus();
   if (!st.zugewiesen) {
     h += '<div class="section-title">Coach-Check</div>' +
-      '<div class="card"><div class="li-sub li-sub-wrap">Weise mindestens einem Tag einen Plan zu — dann prüfe ich dein Wochenvolumen pro Muskelgruppe und sage dir konkret, wo Sätze wegkönnen oder fehlen.</div></div>';
+      '<div class="card"><div class="li-sub li-sub-wrap">Weise mindestens einem Tag einen Plan zu – dann prüfe ich dein Wochenvolumen pro Muskelgruppe und sage dir konkret, wo Sätze wegkönnen oder fehlen.</div></div>';
     return h;
   }
   /* Erst die Ansage, dann die Zahlen: Wer nur wissen will, was zu tun ist,
@@ -1863,12 +2116,12 @@ function renderWochenplan() {
     h += '<button class="li-item" data-action="zu-pruefen"><div class="li-main"><div class="li-title li-title-sm">Zuordnung der eigenen Übungen prüfen</div>' +
       '<div class="li-sub li-sub-wrap">' + (zuAuff
         ? zuAuff + (zuAuff === 1 ? ' Übung fällt' : ' Übungen fallen') + ' auf. Eine falsche Muskelgruppe verfälscht die Zahlen unten.'
-        : S.customExercises.length + ' eigene Übungen, keine fällt auf.') + '</div></div>' +
-      (zuAuff ? '<span class="tag tag-orange">' + zuAuff + '</span>' : '') + '<span class="chev">›</span></button>';
+        : S.customExercises.length + (S.customExercises.length === 1 ? ' eigene Übung' : ' eigene Übungen') + ', keine fällt auf.') + '</div></div>' +
+      (zuAuff ? '<span class="tag tag-orange">' + zuAuff + '</span>' : '') + CHEV + '</button>';
   }
-  h += '<div class="mini-note">Der Check schlägt nur vor. Deine Pläne ändert er nie selbst — umsetzen kannst du es im Plan-Editor.</div>' +
-    '<div class="section-title" style="display:flex;align-items:baseline;gap:10px">Volumen je Muskelgruppe ' +
-    '<button class="linklike linklike-sm" data-action="wp-info">Wie wird gerechnet?</button></div>';
+  h += '<div class="mini-note">Der Check schlägt nur vor. Deine Pläne ändert er nie selbst – umsetzen kannst du es im Plan-Editor.</div>' +
+    '<div class="section-title section-title-flex">Volumen je Muskelgruppe ' +
+    '<button class="linklike linklike-sm" data-action="wp-info" aria-label="Wie das Volumen gerechnet wird">Erklärung</button></div>';
   st.zeilen.forEach(z => { h += volZeile(z); });
   return h;
 }
@@ -1877,10 +2130,10 @@ function renderWochenplan() {
 function renderActiveWorkout() {
   const aw = S.activeWorkout;
   let h = '<div class="wo-header">' +
-    '<button class="wo-icon-btn" data-action="wo-minimieren" aria-label="Training minimieren">‹</button>' +
+    '<button class="wo-icon-btn" data-action="wo-minimieren" aria-label="Training minimieren">' + Icons.sym('zurueck') + '</button>' +
     '<div class="wo-name"><h2>' + esc(aw.name) + '</h2>' +
     '<div class="wo-elapsed" id="wo-elapsed">' + fmtDauer((Date.now() - aw.startedAt) / 1000) + '</div></div>' +
-    '<button class="wo-icon-btn" data-action="wo-menu" aria-label="Trainings-Optionen">⋯</button>' +
+    '<button class="wo-icon-btn" data-action="wo-menu" aria-label="Trainings-Optionen">' + Icons.sym('mehr') + '</button>' +
     '<button class="btn btn-green" data-action="wo-finish">Fertig</button></div>';
   if (aw.notiz) h += '<div class="info-box">Notiz: ' + esc(aw.notiz) + '</div>';
   if (!aw.exercises.length) {
@@ -1892,9 +2145,13 @@ function renderActiveWorkout() {
   if (satzAuswahl && !aw.exercises[satzAuswahl.xi]) satzAuswahl = null;
   const progs = coachPlan();
   aw.exercises.forEach((wex, xi) => { h += renderExCard(wex, xi, progs[xi]); });
-  h += '<button class="btn btn-block btn-soft" data-action="wo-add-ex">+ Übung hinzufügen</button>';
+  h += '<button class="btn btn-block btn-soft" data-action="wo-add-ex">' + Icons.sym('plus') + 'Übung hinzufügen</button>';
   popSet = null;   // die Haken-Quittung gilt genau für diesen einen Aufbau
   return h;
+}
+/* So heißt der Satz auch in der Liste: Aufwärmsätze zählen nicht mit. */
+function satzName(wex, si) {
+  return wex.sets[si].warmup ? 'Aufwärmsatz' : 'Satz ' + wex.sets.slice(0, si + 1).filter(s => !s.warmup).length;
 }
 /* Zeigt auf den nächsten offenen Arbeitssatz — damit der Blick nach dem
    Wegschauen sofort wieder die richtige Zeile findet. */
@@ -1907,32 +2164,32 @@ function renderExCard(wex, xi, progVorab) {
   const naechst = naechsterOffenerSatz(wex);
   let h = '<div class="ex-card"><div class="ex-head">' + Icons.thumb(ex) +
     '<div class="ex-title">' + esc(ex.name) +
-    '<div class="ex-title-row"><span class="tag" style="margin-right:0">' + esc(ex.mg) + '</span>' +
-    (rehaExAktiv(ex) ? '<span class="tag tag-reha" style="margin-right:0">Reha · Stufe ' + Coach.rehaStufe(rehaWerte(ex.mg).stufe).nr + '</span>' : '') +
-    (wex.ersetztFuer ? '<span class="tag tag-orange" style="margin-right:0">ersetzt ' + esc(exById(wex.ersetztFuer).name) + '</span>' : '') +
+    '<div class="ex-title-row"><span class="tag">' + esc(ex.mg) + '</span>' +
+    (rehaExAktiv(ex) ? '<span class="tag tag-reha">Reha · Stufe ' + Coach.rehaStufe(rehaWerte(ex.mg).stufe).nr + '</span>' : '') +
+    (wex.ersetztFuer ? '<span class="tag tag-orange">ersetzt ' + esc(exById(wex.ersetztFuer).name) + '</span>' : '') +
     '</div></div>' +
-    '<button class="wo-icon-btn" data-action="wo-ex-menu" data-ex="' + xi + '" aria-label="Optionen für ' + esc(ex.name) + '">⋯</button>' +
+    '<button class="wo-icon-btn" data-action="wo-ex-menu" data-ex="' + xi + '" aria-label="Optionen für ' + esc(ex.name) + '">' + Icons.sym('mehr') + '</button>' +
     '</div>';
   if (ex.hint) h += '<div class="ex-hint">' + esc(ex.hint) + '</div>';
   if (wex.notiz) h += '<div class="mini-note">Notiz: ' + esc(wex.notiz) + '</div>';
   const dauerNotiz = (S.exerciseSettings[wex.exId] || {}).notiz;
-  if (dauerNotiz) h += '<div class="mini-note">Übungs-Notiz: ' + esc(dauerNotiz) + '</div>';
+  if (dauerNotiz) h += '<div class="mini-note">Übungsnotiz: ' + esc(dauerNotiz) + '</div>';
   const last = lastSessionFor(wex.exId);
   if (last) {
     const ws = workingSets(last.wex);
     const pausen = ws.map(s => s.restSec).filter(x => x != null);
-    const avg = pausen.length ? ' · ⌀ Pause ' + fmtMinSek(pausen.reduce((a, b) => a + b, 0) / pausen.length) : '';
+    const avg = pausen.length ? ' <span class="lastmal-pause">Ø Pause ' + fmtMinSek(pausen.reduce((a, b) => a + b, 0) / pausen.length) + '</span>' : '';
     h += '<div class="lastmal">Letztes Mal (' + relTage(last.w.startedAt) + '): <b>' +
       ws.map(s => fmtKg(s.kg) + '×' + s.reps).join(' · ') + '</b>' + avg + '</div>';
   } else if (!ex.hint) {
     /* Bei Zeit-, Strecken- und Sprung-Übungen gibt es kein Gewicht zu suchen;
        dort sagen Hinweis und Übungs-Notiz, was zu tun ist. */
-    h += '<div class="lastmal">Erste Einheit mit dieser Übung — such dir ein Gewicht, mit dem du die Wiederholungen sauber schaffst.</div>';
+    h += '<div class="lastmal">Erste Einheit mit dieser Übung – such dir ein Gewicht, mit dem du die Wiederholungen sauber schaffst.</div>';
   }
   const prog = progVorab || progressionFor(wex.exId, wex.repMin, wex.repMax, wex);
   const warum = prog.grund ? '<button class="linklike linklike-sm" data-action="prog-warum" data-ex="' + xi + '">Warum?</button>' : '';
   if (prog.typ === 'neu') {
-    h += '<div class="prog-row"><span class="prog-chip neutral">' + esc(prog.text) + '</span>' + warum + '</div>';
+    h += '<div class="prog-row"><span class="prog-chip neutral">' + escFest(prog.text) + '</span>' + warum + '</div>';
   } else {
     /* Der Deload bekommt eine eigene Farbe: er ist der einzige Vorschlag, der das
        Gewicht senkt — das darf nicht wie ein normales „halten" aussehen. */
@@ -1944,8 +2201,8 @@ function renderExCard(wex, xi, progVorab) {
     h += '<div class="prog-row">' +
       '<button class="prog-chip ' + cls + (prog.planText ? ' prog-chip-2' : '') + (planSteht(wex, prog) ? ' steht' : '') +
         '" data-action="prog-apply" data-ex="' + xi + '">' +
-      '<span class="prog-kopf">' + esc(prog.text) + '</span>' +
-      (prog.planText ? '<span class="prog-plan">' + esc(prog.planText) + '</span>' : '') +
+      '<span class="prog-kopf">' + escFest(prog.text) + '</span>' +
+      (prog.planText ? '<span class="prog-plan">' + (planSteht(wex, prog) ? Icons.sym('haken') : '') + escFest(prog.planText) + '</span>' : '') +
       '</button>' + warum + '</div>';
   }
   /* Neele-Modus: Die Reserve für mehr Gewicht ist nachgewiesen, aber 2,5 kg wären
@@ -1968,10 +2225,10 @@ function renderExCard(wex, xi, progVorab) {
     h += '<button class="reha-zeile' + (a ? ' ' + a.farbe : '') + '" data-action="reha-schmerz" data-mg="' + esc(ex.mg) + '" data-exid="' + esc(wex.exId) + '">' +
       (wert == null
         ? '<span class="reha-ampel leer"></span><span>Wie war das Knie? Schmerz 0–10 eintragen</span>'
-        : '<span class="reha-ampel ' + a.farbe + '"></span><span>Schmerz ' + wert + '/10 — ' + esc(a.text) + '</span>') +
+        : '<span class="reha-ampel ' + a.farbe + '"></span><span>' + (a.farbe === 'gruen' ? 'Schmerz ' + wert + '/10 – ' : '') + escMass(a.text) + '</span>') +
       '</button>';
   }
-  h += '<div class="set-cols"><span>Satz</span><span>' + (ex.bw ? '+kg' : 'kg') + '</span><span>Wdh.</span><span>RPE</span><span aria-hidden="true">✓</span></div>';
+  h += '<div class="set-cols"><span>Satz</span><span>' + (ex.bw ? '+kg' : 'kg') + '</span><span>Wdh.</span><span>RPE</span><span></span></div>';
   /* Im Auswahlmodus liegt über jeder Zeile eine unsichtbare Trefferfläche: der
      ganze Satz ist dann das Ziel, nicht nur ein 30-pt-Kreis. Die Felder darunter
      bleiben lesbar, sind aber stillgelegt — im Auswahlmodus wird nicht getippt. */
@@ -1996,18 +2253,18 @@ function renderExCard(wex, xi, progVorab) {
         ? '<span class="sel-dot sel-dot-num' + (an ? ' on' : '') + '" aria-hidden="true">' + label + '</span>'
         : '<button class="w-toggle' + (s.warmup ? ' on' : '') + '" data-action="set-optionen"' + ds + ' aria-label="Optionen für Satz ' + label + '">' + label + '</button>') +
       '<div class="num-group">' +
-      '<button class="step-btn" data-action="step" data-field="kg" data-dir="-1"' + ds + dis + ' aria-label="Gewicht verringern">−</button>' +
+      '<button class="step-btn" data-action="step" data-field="kg" data-dir="-1"' + ds + dis + ' aria-label="Gewicht verringern">' + Icons.sym('minus') + '</button>' +
       '<input class="num-input" inputmode="decimal" autocomplete="off" aria-label="Gewicht" placeholder="' + (ex.bw ? '+kg' : 'kg') + '" value="' + fmtInput(s.kg) + '" data-winput="kg"' + ds + dis + '>' +
-      '<button class="step-btn" data-action="step" data-field="kg" data-dir="1"' + ds + dis + ' aria-label="Gewicht erhöhen">+</button></div>' +
+      '<button class="step-btn" data-action="step" data-field="kg" data-dir="1"' + ds + dis + ' aria-label="Gewicht erhöhen">' + Icons.sym('plus') + '</button></div>' +
       '<div class="num-group">' +
-      '<button class="step-btn" data-action="step" data-field="reps" data-dir="-1"' + ds + dis + ' aria-label="Wiederholungen verringern">−</button>' +
+      '<button class="step-btn" data-action="step" data-field="reps" data-dir="-1"' + ds + dis + ' aria-label="Wiederholungen verringern">' + Icons.sym('minus') + '</button>' +
       '<input class="num-input" inputmode="numeric" autocomplete="off" aria-label="Wiederholungen" placeholder="Wdh" value="' + (s.reps != null ? s.reps : '') + '" data-winput="reps"' + ds + dis + '>' +
-      '<button class="step-btn" data-action="step" data-field="reps" data-dir="1"' + ds + dis + ' aria-label="Wiederholungen erhöhen">+</button></div>' +
+      '<button class="step-btn" data-action="step" data-field="reps" data-dir="1"' + ds + dis + ' aria-label="Wiederholungen erhöhen">' + Icons.sym('plus') + '</button></div>' +
       '<select class="rpe-sel' + (s.rpe ? ' set' : '') + '" data-wsel="rpe" aria-label="RPE"' + ds + dis + '>' +
       '<option value="">RPE</option>' +
       RPE_WERTE.map(r => '<option value="' + r + '"' + (String(s.rpe) === r ? ' selected' : '') + '>' + r.replace('.', ',') + '</option>').join('') +
       '</select>' +
-      '<button class="check-btn' + (done ? ' done' : '') + pop + '" data-action="check"' + ds + dis + ' aria-label="Satz ' + label + ' abhaken">✓</button>' +
+      '<button class="check-btn' + (done ? ' done' : '') + pop + '" data-action="check"' + ds + dis + ' aria-pressed="' + done + '" aria-label="Satz ' + label + (done ? ' wieder öffnen' : ' abhaken') + '">' + Icons.sym('haken') + '</button>' +
       setInfoLine(s) +
       (auswahl
         ? '<button class="set-sel-hit" data-action="satz-select"' + ds + ' role="checkbox" aria-checked="' + (an ? 'true' : 'false') +
@@ -2020,12 +2277,12 @@ function renderExCard(wex, xi, progVorab) {
       '<span class="sel-count">' + auswahl.size + ' ausgewählt</span>' +
       '<button class="add-set-btn" data-action="satz-select-all" data-ex="' + xi + '">' +
       (auswahl.size === wex.sets.length ? 'Keine' : 'Alle') + '</button>' +
-      '<button class="add-set-btn danger" data-action="satz-select-del" data-ex="' + xi + '">Entfernen</button>' +
+      '<button class="add-set-btn danger" data-action="satz-select-del" data-ex="' + xi + '"' + (auswahl.size ? '' : ' disabled') + '>Entfernen</button>' +
       '<button class="add-set-btn muted" data-action="satz-select-mode" data-ex="' + xi + '">Fertig</button></div>';
   } else {
-    h += '<div class="set-tools"><button class="add-set-btn" data-action="set-add" data-ex="' + xi + '">+ Satz</button>' +
-      '<button class="add-set-btn muted" data-action="set-del" data-ex="' + xi + '">− Satz</button>' +
-      (wex.sets.length > 1 ? '<button class="add-set-btn muted" data-action="satz-select-mode" data-ex="' + xi + '">Auswählen…</button>' : '') +
+    h += '<div class="set-tools"><button class="add-set-btn" data-action="set-add" data-ex="' + xi + '" aria-label="Satz hinzufügen">' + Icons.sym('plus') + 'Satz</button>' +
+      '<button class="add-set-btn muted" data-action="set-del" data-ex="' + xi + '" aria-label="Letzten Satz entfernen">' + Icons.sym('minus') + 'Satz</button>' +
+      (wex.sets.length > 1 ? '<button class="add-set-btn muted" data-action="satz-select-mode" data-ex="' + xi + '">Auswählen</button>' : '') +
       '</div>';
   }
   return h + '</div>';
@@ -2074,10 +2331,10 @@ function reihenfolgeSheetHtml() {
       '<div class="li-main"><div class="li-title li-title-sm">' + esc(name) + '</div>' +
       '<div class="li-sub">' + wex.sets.length + ' ' + (wex.sets.length === 1 ? 'Satz' : 'Sätze') +
       (fertig ? ' · ' + fertig + ' abgehakt' : '') + '</div></div>' +
-      '<button class="step-btn" data-action="wo-ex-move" data-ex="' + xi + '" data-dir="-1"' +
-      (xi === 0 ? ' disabled' : '') + ' aria-label="' + esc(name) + ' nach oben">▲</button>' +
-      '<button class="step-btn" data-action="wo-ex-move" data-ex="' + xi + '" data-dir="1"' +
-      (xi === n - 1 ? ' disabled' : '') + ' aria-label="' + esc(name) + ' nach unten">▼</button>' +
+      '<button class="icon-btn" data-action="wo-ex-move" data-ex="' + xi + '" data-dir="-1"' +
+      (xi === 0 ? ' disabled' : '') + ' aria-label="' + esc(name) + ' nach oben">' + Icons.sym('hoch') + '</button>' +
+      '<button class="icon-btn" data-action="wo-ex-move" data-ex="' + xi + '" data-dir="1"' +
+      (xi === n - 1 ? ' disabled' : '') + ' aria-label="' + esc(name) + ' nach unten">' + Icons.sym('runter') + '</button>' +
       '</div>';
   });
   return h + '</div><div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>';
@@ -2277,10 +2534,11 @@ function checkSet(xi, si) {
     return;
   }
   const ex = exById(wex.exId);
-  if (s.reps == null || s.reps <= 0) { showToast('Bitte Wiederholungen eintragen'); return; }
+  const feld = name => '[data-winput="' + name + '"][data-ex="' + xi + '"][data-set="' + si + '"]';
+  if (s.reps == null || s.reps <= 0) { fehlt('Bitte Wiederholungen eintragen', feld('reps')); return; }
   if (s.kg == null) {
     if (ex.bw) s.kg = 0;
-    else { showToast('Bitte Gewicht eintragen'); return; }
+    else { fehlt('Bitte Gewicht eintragen', feld('kg')); return; }
   }
   Signal.unlock();               // Audio in dieser Nutzer-Geste entsperren (iOS)
   notifyErlaubnisAnfragen();     // Benachrichtigungs-Erlaubnis ebenfalls in der Geste
@@ -2322,6 +2580,9 @@ function checkSet(xi, si) {
     pushPlanen(aw.rest.targetSec);   // Weckruf über den Worker (falls Pausen-Push aktiv)
   }
   save();
+  const warVoll = speicherVoll;
+  speicherPruefen('"doneAt":' + now);
+  if (speicherVoll && !warVoll) showToast('Der Speicher ist voll, Neues wird nicht gesichert. Bitte exportieren.');
   render();
   /* War das der letzte offene Arbeitssatz einer Reha-Übung, fragt der Modus
      genau einmal nach dem Schmerzwert — direkt nach der Übung, weil die
@@ -2410,7 +2671,8 @@ function finishWorkout() {
   for (const wex of aw.exercises) {
     const sets = wex.sets.filter(s => s.done === true).map(s => ({
       kg: s.kg, reps: s.reps, rpe: s.rpe || null, warmup: !!s.warmup, doneAt: s.doneAt,
-      restSec: s.restSec != null ? s.restSec : null
+      restSec: s.restSec != null ? s.restSec : null,
+      ...(s.restZiel > 0 ? { restZiel: s.restZiel } : {})   // braucht „Übungen, Sätze und Werte übernehmen“
     }));
     if (sets.length) cleaned.push({
       exId: wex.exId, repMin: wex.repMin, repMax: wex.repMax, notiz: wex.notiz || '',
@@ -2431,8 +2693,9 @@ function finishWorkout() {
   satzAuswahl = null;
   pauseWachEnde();
   save();
+  speicherPruefen('"finishedAt":' + ende);
   closeSheet();
-  showToast('Training gespeichert');
+  showToast(speicherVoll ? 'Speicher voll: Training nicht gesichert, bitte exportieren' : 'Training gespeichert');
   gokuFeierId = w.id;   // Goku feiert in der Detailansicht des frisch beendeten Trainings
   tab = 'verlauf';
   verlaufSub = { id: w.id };
@@ -2446,14 +2709,23 @@ function finishWorkout() {
     if (diff.struktur || diff.werte) {
       planUpdate = { tplId: tpl.id, workoutId: w.id };
       const punkte = planAbweichungen(tpl, w, diff);
-      openSheet('<div class="sheet-title">Plan „' + esc(tpl.name) + '" aktualisieren?</div>' +
+      /* Hast du heute nur etwas weggelassen, würde „Struktur übernehmen" es aus
+         dem Plan streichen. Der auffällige Knopf ist dann der, der nichts ändert. */
+      const arbeit = sets => sets.filter(s => !s.warmup).length;
+      const weggelassen = tpl.exercises.some(it => {
+        const wex = w.exercises.find(e => e.exId === it.exId || e.ersetztFuer === it.exId);
+        return !wex || arbeit(wex.sets) < arbeit(it.sets);
+      });
+      const knopf = (aktion, text, betont) => '<button class="btn' + (betont ? ' btn-primary' : '') + '" data-action="' + aktion + '">' + text + '</button>';
+      openSheet('<div class="sheet-title">Plan „' + esc(tpl.name) + '“ aktualisieren?</div>' +
         '<div class="sheet-sub">Dein Training weicht ab. Der Plan bleibt unverändert, wenn du nichts übernimmst.</div>' +
         '<div class="card diff-liste">' + punkte.map(p =>
           '<div class="diff-zeile"><span class="diff-punkt" aria-hidden="true"></span><span>' + p + '</span></div>').join('') + '</div>' +
         '<div class="sheet-actions">' +
-        (diff.struktur ? '<button class="btn btn-primary" data-action="pu-struktur">Struktur &amp; Werte übernehmen</button>' : '') +
-        '<button class="btn' + (diff.struktur ? '' : ' btn-primary') + '" data-action="pu-werte">Nur Wdh. und Gewichte übernehmen</button>' +
-        '<button class="btn" data-action="pu-keep">Plan so lassen</button></div>');
+        (weggelassen ? knopf('pu-keep', 'Plan so lassen', true) : '') +
+        (diff.struktur ? knopf('pu-struktur', 'Übungen, Sätze und Werte übernehmen', !weggelassen) : '') +
+        knopf('pu-werte', 'Nur Wdh. und Gewichte übernehmen', !weggelassen && !diff.struktur) +
+        (weggelassen ? '' : knopf('pu-keep', 'Plan so lassen')) + '</div>');
     }
   }
   rehaMorgenPushPlanen();   // Reha trainiert? Dann morgen früh an den Check erinnern
@@ -2516,7 +2788,7 @@ function planAbweichungen(tpl, w, diff) {
   const gemeinsamTpl = tplIds.filter(id => woIds.indexOf(id) >= 0);
   const gemeinsamWo = woIds.filter(id => tplIds.indexOf(id) >= 0);
   if (gemeinsamTpl.length > 1 && gemeinsamTpl.join('|') !== gemeinsamWo.join('|')) {
-    punkte.push('Reihenfolge geändert — heute: ' +
+    punkte.push('Reihenfolge geändert – heute: ' +
       gemeinsamWo.map(id => '<b>' + esc(exById(id).name) + '</b>').join(' → '));
   }
   /* Satzanzahl je Übung, die im Plan und im Training vorkommt */
@@ -2525,7 +2797,7 @@ function planAbweichungen(tpl, w, diff) {
     if (!wex) return;
     const soll = it.sets.filter(s => !s.warmup).length;
     const ist = wex.sets.filter(s => !s.warmup).length;
-    if (soll !== ist) punkte.push('<b>' + esc(exById(it.exId).name) + '</b> — ' + ist + ' statt ' + soll + ' Arbeitssätze');
+    if (soll !== ist) punkte.push('<b>' + esc(exById(it.exId).name) + '</b> – ' + ist + ' statt ' + soll + (soll === 1 ? ' Arbeitssatz' : ' Arbeitssätze'));
   });
   if (diff.werte) punkte.push('Wiederholungen bzw. Gewichte weichen vom Plan ab');
   if (!punkte.length) punkte.push('Kleinere Abweichungen gegenüber dem Plan');
@@ -2551,6 +2823,9 @@ function tplWerteUpdate(tpl, w) {
 function tplStrukturUpdate(tpl, w) {
   tpl.exercises = w.exercises.map(wex => {
     const alt = tpl.exercises.find(e => e.exId === wex.exId);
+    /* Feste Gewichte bleiben fest: Stand im Plan ein kg-Wert, steht dort danach der heutige. */
+    const altArbeit = alt ? alt.sets.filter(x => !x.warmup) : [];
+    let ai = 0;
     return {
       exId: wex.exId,
       restSec: alt ? alt.restSec : null,
@@ -2562,6 +2837,10 @@ function tplStrukturUpdate(tpl, w) {
           ? { warmup: true, kg: s.kg != null ? s.kg : 0, reps: s.reps }
           : { reps: s.reps };
         if (s.restZiel > 0) o.restSec = Math.round(s.restZiel);
+        if (!s.warmup) {
+          const vor = altArbeit[Math.min(ai++, altArbeit.length - 1)];
+          if (vor && vor.kg != null && s.kg != null) o.kg = s.kg;
+        }
         return o;
       })
     };
@@ -2638,7 +2917,7 @@ function pushMeldung() {
     titel: 'Pause vorbei',
     /* Kürzen: Benachrichtigungstexte sind kurz, und der verschlüsselte
      * Push-Payload darf 4096 Bytes nie erreichen (extrem lange Übungsnamen) */
-    text: (wex.sets[treffer.i].warmup ? name + ' — Aufwärmsatz' : name + ' — Satz ' + (treffer.i + 1)).slice(0, 120)
+    text: (name + ', ' + satzName(wex, treffer.i)).slice(0, 120)
   };
 }
 function pushStorno(kanal) {
@@ -2672,7 +2951,7 @@ function einfacheNotification(opts) {
 function notifyPause() {
   if (S.settings.benachrichtigung === false) return;
   if (!('Notification' in window) || Notification.permission !== 'granted') return;
-  const opts = { body: 'Pause vorbei — weiter geht\'s!', tag: 'kraftlog-pause' };
+  const opts = { body: 'Pause vorbei, weiter geht’s!', tag: 'kraftlog-pause' };
   if (navigator.serviceWorker && navigator.serviceWorker.getRegistration) {
     navigator.serviceWorker.getRegistration().then(reg => {
       if (reg && reg.showNotification) reg.showNotification('Kraftlog', opts);
@@ -2686,7 +2965,6 @@ function notifyPause() {
 /* --- Pausen-Timer (rein timestampbasiert) --- */
 function renderTimerBar() {
   const bar = $('#timer-bar');
-  const rs = $('#wo-ruecksprung');
   const aw = S.activeWorkout;
   /* Läuft eine Pause, zeigt die Leiste sie überall. Läuft keine, zeigt sie in der
      Trainingsansicht die Schnellwahl — so wohnt die Pausensteuerung immer am selben Ort. */
@@ -2694,7 +2972,6 @@ function renderTimerBar() {
   if (!aw || (!aw.rest && !inTrainingsansicht)) {
     bar.classList.add('hidden');
     bar.classList.remove('idle', 'over');
-    if (rs) rs.style.bottom = 'calc(64px + env(safe-area-inset-bottom))';
     return;
   }
   if (!aw.rest) {
@@ -2702,11 +2979,9 @@ function renderTimerBar() {
     bar.classList.add('idle');
     const d = $('#timer-idle-dauer');
     if (d) d.textContent = fmtMinSek(S.settings.letztePauseFrei || 150);
-    if (rs) rs.style.bottom = 'calc(64px + env(safe-area-inset-bottom))';
     return;
   }
   bar.classList.remove('hidden', 'idle');
-  if (rs) rs.style.bottom = 'calc(132px + env(safe-area-inset-bottom))';
   const el = (Date.now() - aw.rest.startedAt) / 1000;
   const t = aw.rest.targetSec;
   const over = el >= t;
@@ -2717,17 +2992,18 @@ function renderTimerBar() {
     const row = bar.querySelector('.timer-row');
     if (row) { row.style.animation = 'none'; void row.offsetWidth; row.style.animation = ''; }
   }
-  /* scaleX statt width: keine Layout-Neuberechnung, obwohl der Balken 2×/s tickt.
+  /* translateX statt width: keine Layout-Neuberechnung, obwohl der Balken 2×/s tickt.
      Am Anfang einer Pause ohne Übergang setzen, sonst kurbelt der Balken zurück. */
   const p = $('#timer-progress');
   const anteil = Math.min(1, el / t);
-  if (anteil < 0.04) { p.style.transition = 'none'; p.style.transform = 'scaleX(' + anteil.toFixed(4) + ')'; void p.offsetWidth; p.style.transition = ''; }
-  else p.style.transform = 'scaleX(' + anteil.toFixed(4) + ')';
+  const weg = ((anteil - 1) * 100).toFixed(2) + '%';
+  if (anteil < 0.04) { p.style.transition = 'none'; p.style.transform = 'translateX(' + weg + ')'; void p.offsetWidth; p.style.transition = ''; }
+  else p.style.transform = 'translateX(' + weg + ')';
   /* Die Trainingsdauer steht schon im Workout-Kopf bzw. auf dem Rücksprung-Knopf —
      hier wäre sie doppelt und würde die Unterzeile in den Umbruch treiben. */
   const label = aw.rest.manuell ? 'Frei' : 'Ziel';
   $('#timer-text').innerHTML = over
-    ? 'Pause vorbei <small>+' + fmtMinSek(el - t) + '</small>'
+    ? 'Weiter geht’s <small>seit ' + fmtMinSek(el - t) + ' vorbei</small>'
     : fmtMinSek(t - el) + ' <small>' + label + ' ' + fmtMinSek(t) + '</small>';
   if (over && !aw.rest.signaled) {
     aw.rest.signaled = true;
@@ -2759,12 +3035,12 @@ function endRest(exakt) {
 /* --- Pläne (Vorlagen) --- */
 function renderPlaene() {
   const auswahl = planAuswahl;
-  let h = '<button class="back-btn" data-action="train-home">‹ Training</button>';
-  h += '<div style="display:flex;align-items:flex-start;gap:10px">' +
-    '<h1 class="view-title" style="flex:1">Trainingspläne</h1>' +
+  let h = '<button class="back-btn" data-action="train-home">' + Icons.sym('zurueck') + 'Training</button>';
+  h += '<div class="view-kopf">' +
+    '<h1 class="view-title view-title-sm">Trainingspläne</h1>' +
     (S.templates.length ? '<button class="btn btn-small' + (auswahl ? ' btn-primary' : '') + ' mt-s" data-action="tpl-select-mode">' + (auswahl ? 'Fertig' : 'Auswählen') + '</button>' : '') +
     '</div>';
-  if (!S.templates.length) h += '<div class="empty"><p>Noch keine Pläne.<br>Erstelle z. B. „Push A" mit deinen Übungen und Ziel-Wiederholungsbereichen.</p></div>';
+  if (!S.templates.length) h += '<div class="empty"><p>Noch keine Pläne.<br>Erstelle z. B. „Push A“ mit deinen Übungen und Ziel-Wiederholungsbereichen.</p></div>';
   if (auswahl) {
     h += '<div class="mini-note mini-note-lead">' + auswahl.size + ' ausgewählt · ' +
       '<button class="linklike" data-action="tpl-select-all">' + (auswahl.size === S.templates.length ? 'Keine' : 'Alle') + ' auswählen</button></div>';
@@ -2775,30 +3051,31 @@ function renderPlaene() {
     if (auswahl) {
       const an = auswahl.has(tpl.id);
       h += '<button class="li-item' + (an ? ' li-selected' : '') + '" data-action="tpl-select" data-id="' + esc(tpl.id) + '">' +
-        '<span class="sel-dot' + (an ? ' on' : '') + '">' + (an ? '✓' : '') + '</span>' + inhalt + '</button>';
+        '<span class="sel-dot' + (an ? ' on' : '') + '">' + (an ? Icons.sym('haken') : '') + '</span>' + inhalt + '</button>';
     } else {
-      h += '<button class="li-item" data-action="tpl-edit" data-id="' + esc(tpl.id) + '">' + inhalt + '<span class="chev">›</span></button>';
+      h += '<button class="li-item" data-action="tpl-edit" data-id="' + esc(tpl.id) + '">' + inhalt + CHEV + '</button>';
     }
   }
   if (auswahl) {
+    const leer = auswahl.size ? '' : ' disabled';
     h += '<div class="row-2 mt-l">' +
-      '<button class="btn btn-danger" data-action="tpl-bulk-del">Löschen</button>' +
-      '<button class="btn" data-action="tpl-bulk-export">Exportieren</button>' +
-      '<button class="btn" data-action="tpl-bulk-dup">Duplizieren</button></div>';
+      '<button class="btn btn-danger" data-action="tpl-bulk-del"' + leer + '>Löschen</button>' +
+      '<button class="btn" data-action="tpl-bulk-export"' + leer + '>Exportieren</button>' +
+      '<button class="btn" data-action="tpl-bulk-dup"' + leer + '>Duplizieren</button></div>';
   } else {
-    h += '<button class="btn btn-block btn-primary mt-s" data-action="tpl-new">+ Neuer Plan</button>';
+    h += '<button class="btn btn-block btn-primary mt-s" data-action="tpl-new">' + Icons.sym('plus') + 'Neuer Plan</button>';
     if (S.workouts.length) h += '<button class="btn btn-block btn-soft mt-m" data-action="tpl-derive">Pläne aus dem Verlauf erstellen</button>';
-    h += '<button class="btn btn-block mt-m" data-action="tpl-import-open">Pläne importieren…</button>';
+    h += '<button class="btn btn-block mt-m" data-action="tpl-import-open">Pläne importieren</button>';
   }
   return h;
 }
 function renderTplEditor() {
   const d = tplDraft;
-  let h = '<button class="back-btn" data-action="train-home">‹ Zurück</button>' +
+  let h = '<button class="back-btn" data-action="train-home">' + Icons.sym('zurueck') + 'Zurück</button>' +
     '<h1 class="view-title view-title-sm">' + (d.id ? 'Plan bearbeiten' : 'Neuer Plan') + '</h1>' +
     '<div class="form-row"><label>Name</label><input class="input" value="' + esc(d.name) + '" placeholder="z. B. Push A" data-tinput="name"></div>' +
     '<div class="section-title">Übungen</div>';
-  if (d.exercises.length) h += '<div class="mini-note mini-note-lead">Gewicht leer = beim Training vom letzten Mal übernommen. Tipp auf die Zahl links, um einen Satz als Aufwärmsatz (W) zu markieren — Aufwärmsätze zählen nicht in die Statistik.</div>';
+  if (d.exercises.length) h += '<div class="mini-note mini-note-lead">Leeres Gewicht heißt: Werte vom letzten Mal. Ein Tipp auf die Satznummer macht daraus einen Aufwärmsatz (W), der nicht in die Statistik zählt.</div>';
   if (!d.exercises.length) h += '<div class="card"><div class="li-sub li-sub-wrap">Noch keine Übungen im Plan.</div></div>';
   d.exercises.forEach((it, i) => {
     const ex = exById(it.exId);
@@ -2806,36 +3083,45 @@ function renderTplEditor() {
       Icons.thumb(ex) +
       '<div class="tpl-ex-name">' + esc(ex.name) + '</div>' +
       '<div class="tpl-ex-tools">' +
-      '<button class="icon-btn" data-action="tpl-ex-up" data-i="' + i + '">↑</button>' +
-      '<button class="icon-btn" data-action="tpl-ex-down" data-i="' + i + '">↓</button>' +
-      '<button class="icon-btn icon-btn-danger" data-action="tpl-ex-del" data-i="' + i + '">×</button>' +
+      '<button class="icon-btn" data-action="tpl-ex-up" data-i="' + i + '" aria-label="' + esc(ex.name) + ' nach oben">' + Icons.sym('hoch') + '</button>' +
+      '<button class="icon-btn" data-action="tpl-ex-down" data-i="' + i + '" aria-label="' + esc(ex.name) + ' nach unten">' + Icons.sym('runter') + '</button>' +
+      '<button class="icon-btn icon-btn-danger" data-action="tpl-ex-del" data-i="' + i + '" aria-label="' + esc(ex.name) + ' entfernen">' + Icons.sym('loeschen') + '</button>' +
       '</div></div>';
+    if (it.sets.length) h += '<div class="tpl-set-row tpl-set-kopf"><span>Satz</span><span>kg</span><span>Wdh.</span><span>Pause (s)</span><span></span></div>';
     let satzN = 0;
     it.sets.forEach((st, j) => {
       const dij = ' data-i="' + i + '" data-j="' + j + '"';
       const warm = !!st.warmup;
       if (!warm) satzN++;
       h += '<div class="tpl-set-row' + (warm ? ' tpl-set-warm' : '') + '">' +
-        '<button class="w-toggle' + (warm ? ' on' : '') + '" data-action="tpl-set-warm"' + dij + ' title="Aufwärmsatz umschalten">' + (warm ? 'W' : satzN) + '</button>' +
-        '<input class="num-input tpl-set-kg" inputmode="decimal" autocomplete="off" placeholder="' + (warm ? 'kg' : 'auto') + '" value="' + (st.kg != null ? fmtInput(st.kg) : '') + '" data-trole="kg"' + dij + '>' +
-        '<span class="tpl-set-unit">kg ×</span>' +
-        '<input class="num-input tpl-set-reps" inputmode="numeric" autocomplete="off" placeholder="Wdh" value="' + (st.reps != null ? st.reps : '') + '" data-trole="reps"' + dij + '>' +
-        '<span class="tpl-set-unit tpl-set-pause">P</span>' +
-        '<input class="num-input tpl-set-rest" inputmode="numeric" autocomplete="off" placeholder="' + (warm ? '–' : 'auto') + '" value="' + (st.restSec != null ? st.restSec : '') + '" data-trole="setrest"' + dij + ' aria-label="Pause nach diesem Satz in Sekunden">' +
-        '<span class="tpl-set-unit">s</span>' +
-        '<button class="del-btn" style="width:34px;height:34px;margin-left:auto" data-action="tpl-set-del"' + dij + '>×</button></div>';
+        '<button class="w-toggle' + (warm ? ' on' : '') + '" data-action="tpl-set-warm"' + dij + ' aria-label="' + (warm ? 'Aufwärmsatz, zum Arbeitssatz machen' : 'Satz ' + satzN + ', zum Aufwärmsatz machen') + '">' + (warm ? 'W' : satzN) + '</button>' +
+        '<input class="num-input" inputmode="decimal" autocomplete="off" placeholder="' + (warm ? 'kg' : 'auto') + '" value="' + (st.kg != null ? fmtInput(st.kg) : '') + '" data-trole="kg"' + dij + ' aria-label="Gewicht">' +
+        '<input class="num-input" inputmode="numeric" autocomplete="off" placeholder="Wdh" value="' + (st.reps != null ? st.reps : '') + '" data-trole="reps"' + dij + ' aria-label="Wiederholungen">' +
+        '<input class="num-input" inputmode="numeric" autocomplete="off" placeholder="' + (warm ? '–' : 'auto') + '" value="' + (st.restSec != null ? st.restSec : '') + '" data-trole="setrest"' + dij + ' aria-label="Pause nach diesem Satz in Sekunden">' +
+        '<button class="weg-btn" data-action="tpl-set-del"' + dij + ' aria-label="Satz entfernen">' + Icons.sym('zu') + '</button></div>';
     });
     h += '<div class="tpl-ex-foot">' +
-      '<button class="add-set-btn" style="padding:8px 2px" data-action="tpl-set-add" data-i="' + i + '">+ Satz</button>' +
-      '<button class="add-set-btn tpl-warmup-btn" style="padding:8px 2px" data-action="tpl-warmup" data-i="' + i + '">Aufwärmen berechnen</button>' +
+      '<button class="add-set-btn" data-action="tpl-set-add" data-i="' + i + '" aria-label="Satz hinzufügen">' + Icons.sym('plus') + 'Satz</button>' +
+      '<button class="add-set-btn warm" data-action="tpl-warmup" data-i="' + i + '">' + Icons.sym('waerme') + 'Aufwärmen</button>' +
       '<div class="tpl-rest"><span>Pause</span>' +
-      '<input class="num-input tpl-rest-input" inputmode="numeric" placeholder="auto" value="' + (it.restSec || '') + '" data-trole="rest" data-i="' + i + '"><span>s</span></div>' +
+      '<input class="num-input tpl-rest-input" inputmode="numeric" placeholder="auto" value="' + (it.restSec || '') + '" data-trole="rest" data-i="' + i + '" aria-label="Pausenziel der Übung in Sekunden"><span>s</span></div>' +
       '</div></div>';
   });
-  h += '<button class="btn btn-block btn-soft" data-action="tpl-add-ex">+ Übung hinzufügen</button>' +
+  h += '<button class="btn btn-block btn-soft" data-action="tpl-add-ex">' + Icons.sym('plus') + 'Übung hinzufügen</button>' +
     '<div class="row-2 mt-l"><button class="btn btn-primary" data-action="tpl-save">Speichern</button>' +
     (d.id ? '<button class="btn btn-danger" data-action="tpl-del">Löschen</button>' : '') + '</div>';
   return h;
+}
+
+/* Jedes Wort muss vorkommen, egal ob im Namen, in der Muskelgruppe oder im Gerät:
+   „schräg kurz“ findet das Kurzhantel-Schrägbankdrücken. */
+function sucheTrifft(e, q) {
+  const text = (e.name + ' ' + e.mg + ' ' + e.eq).toLowerCase();
+  return q.toLowerCase().split(/\s+/).every(w => text.includes(w));
+}
+function suchFeldHtml(wert, attribut) {
+  return '<div class="such-feld"><svg class="such-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>' +
+    '<input class="input" type="search" aria-label="Übung suchen" placeholder="Übung suchen" autocomplete="off" autocorrect="off" value="' + esc(wert) + '" ' + attribut + '></div>';
 }
 
 /* --- Übungs-Picker (Sheet) --- */
@@ -2844,12 +3130,11 @@ function renderTplEditor() {
 function openExercisePicker(cb) {
   pickerCb = cb;
   openSheet('<div class="sheet-title">Übung wählen</div>' +
-    '<div class="picker-such"><input class="input" placeholder="Suchen…" data-pinput="q"></div>' +
+    '<div class="picker-such">' + suchFeldHtml('', 'data-pinput="q"') + '</div>' +
     '<div id="picker-list">' + pickerListHtml('') + '</div>');
 }
 function pickerListHtml(q) {
-  q = (q || '').trim().toLowerCase();
-  const list = allExercises().filter(e => !q || e.name.toLowerCase().includes(q) || e.mg.toLowerCase().includes(q));
+  const list = allExercises().filter(e => sucheTrifft(e, q));
   let h = '';
   const gruppen = MGS.concat([...new Set(list.map(e => e.mg))].filter(m => MGS.indexOf(m) < 0));
   for (const mg of gruppen) {
@@ -2857,7 +3142,7 @@ function pickerListHtml(q) {
     if (!items.length) continue;
     h += '<div class="section-title">' + esc(mg) + '</div>';
     for (const e of items) {
-      h += '<button class="li-item" style="min-height:48px;padding:9px 14px" data-action="pick-ex" data-id="' + esc(e.id) + '">' +
+      h += '<button class="li-item" data-action="pick-ex" data-id="' + esc(e.id) + '">' +
         Icons.thumb(e) +
         '<div class="li-main"><div class="li-title li-title-sm">' + esc(e.name) + '</div></div>' +
         '<span class="tag">' + esc(e.eq) + '</span></button>';
@@ -2872,7 +3157,7 @@ function renderVerlauf() {
   let h = '<h1 class="view-title">Verlauf</h1>';
   if (!S.workouts.length && !S.runs.length) {
     return h + leerHtml('uhr', 'Noch keine Einträge',
-      'Sobald du dein erstes Training beendest, sammelt sich hier deine Historie — nach Monaten sortiert, mit Dauer, Volumen und Rekorden.');
+      'Sobald du dein erstes Training beendest, sammelt sich hier deine Historie – nach Monaten sortiert, mit Dauer, Volumen und Rekorden.');
   }
   const prByWorkout = {};
   allPrEvents().forEach(ev => { prByWorkout[ev.w.id] = (prByWorkout[ev.w.id] || 0) + 1; });
@@ -2880,7 +3165,6 @@ function renderVerlauf() {
     .concat(S.runs.map(r => ({ t: r.startedAt, r })))
     .sort((a, b) => b.t - a.t);
   /* Kurzdatum reicht: die Monatsüberschrift trägt Monat und Jahr bereits. */
-  const kurzTag = ms => new Date(ms).toLocaleDateString('de-DE', { weekday: 'short', day: 'numeric' });
   let lastMonat = null;
   for (const e of eintraege) {
     const monat = fmtMonat(e.t);
@@ -2893,20 +3177,19 @@ function renderVerlauf() {
          interessanteste Zahl der Zeile und darf nicht der Ellipse zum Opfer fallen. */
       h += '<button class="li-item" data-action="wo-open" data-id="' + esc(w.id) + '">' +
         '<div class="li-main"><div class="li-title">' + esc(w.name) + '</div>' +
-        '<div class="meta-row"><span>' + kurzTag(w.startedAt) + '</span>' +
+        '<div class="meta-row"><span>' + fmtTag(w.startedAt) + '</span>' +
         '<span class="m-num">' + dauer + '</span>' +
-        '<span class="m-num">' + workoutSetCount(w) + ' Sätze</span>' +
+        '<span class="m-num">' + zaehl(workoutSetCount(w), 'Satz', 'Sätze') + '</span>' +
         '<span class="m-num">' + fmtVol(workoutVolume(w)) + '</span></div></div>' +
-        (prs ? '<span class="badge-pr">' + prs + '× PR</span>' : '') + '<span class="chev">›</span></button>';
+        (prs ? '<span class="badge-pr">' + prs + '× PR</span>' : '') + CHEV + '</button>';
     } else {
       const r = e.r;
       h += '<button class="li-item" data-action="run-open" data-id="' + esc(r.id) + '">' +
         '<div class="li-main"><div class="li-title">Lauf' + (r.notiz ? ' · ' + esc(r.notiz) : '') + '</div>' +
-        '<div class="meta-row"><span>' + kurzTag(r.startedAt) + '</span>' +
+        '<div class="meta-row"><span>' + fmtTag(r.startedAt) + '</span>' +
         '<span class="m-num">' + fmtKg(r.distanzKm) + ' km</span>' +
         '<span class="m-num">' + fmtDauer(r.dauerSec) + '</span>' +
-        '<span class="m-num">' + fmtPace(r.dauerSec / r.distanzKm) + '</span></div></div>' +
-        '<span class="tag tag-lauf">Lauf</span><span class="chev">›</span></button>';
+        '<span class="m-num">' + fmtPace(r.dauerSec / r.distanzKm) + '</span></div></div>' + CHEV + '</button>';
     }
   }
   return h;
@@ -2950,13 +3233,13 @@ function renderWorkoutDetail() {
   if (!w) { verlaufSub = null; return renderVerlauf(); }
   if (editDraft) return renderWorkoutEdit();
   const prSets = new Set(allPrEvents().filter(ev => ev.w.id === w.id).map(ev => ev.set));
-  let h = '<button class="back-btn" data-action="verlauf-home">‹ Verlauf</button>' +
+  let h = '<button class="back-btn" data-action="verlauf-home">' + Icons.sym('zurueck') + 'Verlauf</button>' +
     '<h1 class="view-title view-title-sm">' + esc(w.name) +
     '<small>' + fmtDatumLang(w.startedAt) + ', ' + fmtUhrzeit(w.startedAt) + ' Uhr</small></h1>';
   h += '<div class="stat-grid stat-grid-3">' +
     '<div class="stat-tile"><div class="stat-val">' + (w.finishedAt ? fmtDauer((w.finishedAt - w.startedAt) / 1000) : '–') + '</div><div class="stat-lab">Dauer</div></div>' +
     '<div class="stat-tile"><div class="stat-val">' + fmtVol(workoutVolume(w)) + '</div><div class="stat-lab">Volumen</div></div>' +
-    '<div class="stat-tile"><div class="stat-val">' + workoutSetCount(w) + '</div><div class="stat-lab">Sätze</div></div></div>';
+    '<div class="stat-tile"><div class="stat-val">' + workoutSetCount(w) + '</div><div class="stat-lab">' + (workoutSetCount(w) === 1 ? 'Satz' : 'Sätze') + '</div></div></div>';
   /* Goku feiert nur das soeben beendete Training (nie im Training, nie bei alten) */
   if (w.id === gokuFeierId && S.settings.goku !== false) h += gokuKarte(gokuSpruchWorkout(w));
   h += '<div class="card">';
@@ -2964,7 +3247,7 @@ function renderWorkoutDetail() {
     const ex = exById(wex.exId);
     if (i) h += '<div class="divider"></div>';
     h += '<div class="hist-ex-name">' + esc(ex.name) + '</div>';
-    if (wex.notiz) h += '<div class="mini-note" style="margin:0 0 4px">Notiz: ' + esc(wex.notiz) + '</div>';
+    if (wex.notiz) h += '<div class="mini-note hist-notiz">Notiz: ' + esc(wex.notiz) + '</div>';
     let n = 0;
     wex.sets.forEach(s => {
       if (!s.warmup) n++;
@@ -2979,7 +3262,7 @@ function renderWorkoutDetail() {
   if (w.notiz) h += '<div class="info-box">Notiz: ' + esc(w.notiz) + '</div>';
   if (stravaVerbunden()) {
     h += w.stravaId
-      ? '<div class="mini-note mb-s">Auf Strava gepostet ✓</div>'
+      ? '<div class="mini-note mb-s">Auf Strava gepostet</div>'
       : '<button class="btn btn-block mb-m" data-action="strava-post-wo" data-id="' + esc(w.id) + '">Auf Strava posten</button>';
   }
   h += '<div class="row-2 mt-s"><button class="btn" data-action="wo-edit">Bearbeiten</button>' +
@@ -2988,31 +3271,34 @@ function renderWorkoutDetail() {
 }
 function renderWorkoutEdit() {
   const d = editDraft;
-  let h = '<button class="back-btn" data-action="wo-edit-cancel">‹ Abbrechen</button>' +
+  let h = '<button class="back-btn" data-action="wo-edit-cancel">' + Icons.sym('zurueck') + 'Abbrechen</button>' +
     '<h1 class="view-title view-title-sm">Training bearbeiten</h1>' +
     '<div class="form-row"><label>Name</label><input class="input" value="' + esc(d.name) + '" data-einput="name"></div>' +
-    '<div class="row-2"><div class="form-row"><label>Datum</label><input type="date" class="input" value="' + todayStr(new Date(d.startedAt)) + '" data-einput="datum"></div>' +
-    '<div class="form-row"><label>Uhrzeit</label><input type="time" class="input" value="' + fmtUhrzeit(d.startedAt) + '" data-einput="zeit"></div></div>' +
-    '<div class="mini-note mini-note-lead">Spalten: Aufwärmsatz · kg · Wdh. · RPE · Pause (s)</div>';
+    '<div class="row-2"><div class="form-row"><label>Datum</label><input type="date" class="input" value="' + esc(d._datum || todayStr(new Date(d.startedAt))) + '" data-einput="datum"></div>' +
+    '<div class="form-row"><label>Uhrzeit</label><input type="time" class="input" value="' + esc(d._zeit || fmtUhrzeit(d.startedAt)) + '" data-einput="zeit"></div></div>' +
+    '<div class="mini-note mini-note-lead">Ein Tipp auf die Satznummer macht daraus einen Aufwärmsatz (W).</div>';
   d.exercises.forEach((wex, xi) => {
     const ex = exById(wex.exId);
-    h += '<div class="card"><div style="display:flex;align-items:center;gap:8px;margin-bottom:6px">' +
-      '<div class="li-title li-title-sm li-title-flex">' + esc(ex.name) + '</div>' +
-      '<button class="del-btn" data-action="edit-ex-del" data-x="' + xi + '">×</button></div>';
+    h += '<div class="card"><div class="edit-ex-kopf">' + Icons.thumb(ex) +
+      '<div class="li-title li-title-flex">' + esc(ex.name) + '</div>' +
+      '<button class="icon-btn icon-btn-danger" data-action="edit-ex-del" data-x="' + xi + '" aria-label="' + esc(ex.name) + ' entfernen">' + Icons.sym('loeschen') + '</button></div>';
+    if (wex.sets.length) h += '<div class="edit-set-row edit-set-kopf"><span>Satz</span><span>kg</span><span>Wdh.</span><span>RPE</span><span>Pause (s)</span><span></span></div>';
+    let nr = 0;
     wex.sets.forEach((s, si) => {
+      if (!s.warmup) nr++;
       const dx = ' data-x="' + xi + '" data-s="' + si + '"';
       h += '<div class="edit-set-row">' +
-        '<button class="w-toggle' + (s.warmup ? ' on' : '') + '" style="width:26px;height:40px" data-action="edit-set-w"' + dx + '>W</button>' +
-        '<input inputmode="decimal" value="' + fmtInput(s.kg) + '" placeholder="kg" data-einput="kg"' + dx + '>' +
-        '<input inputmode="numeric" value="' + (s.reps != null ? s.reps : '') + '" placeholder="Wdh" data-einput="reps"' + dx + '>' +
-        '<select data-esel="rpe"' + dx + '><option value="">RPE</option>' +
+        '<button class="w-toggle' + (s.warmup ? ' on' : '') + '" data-action="edit-set-w"' + dx + ' aria-label="' + (s.warmup ? 'Aufwärmsatz, zum Arbeitssatz machen' : 'Satz ' + nr + ', zum Aufwärmsatz machen') + '">' + (s.warmup ? 'W' : nr) + '</button>' +
+        '<input inputmode="decimal" value="' + fmtInput(s.kg) + '" placeholder="kg" aria-label="Gewicht" data-einput="kg"' + dx + '>' +
+        '<input inputmode="numeric" value="' + (s.reps != null ? s.reps : '') + '" placeholder="Wdh" aria-label="Wiederholungen" data-einput="reps"' + dx + '>' +
+        '<select data-esel="rpe" aria-label="RPE"' + (s.rpe ? '' : ' class="leer"') + dx + '><option value="">–</option>' +
         RPE_WERTE.map(r => '<option value="' + r + '"' + (String(s.rpe) === r ? ' selected' : '') + '>' + r.replace('.', ',') + '</option>').join('') + '</select>' +
-        '<input inputmode="numeric" value="' + (s.restSec != null ? s.restSec : '') + '" placeholder="P" data-einput="rest"' + dx + '>' +
-        '<button class="del-btn" data-action="edit-set-del"' + dx + '>×</button></div>';
+        '<input inputmode="numeric" value="' + (s.restSec != null ? s.restSec : '') + '" placeholder="–" aria-label="Pause in Sekunden" data-einput="rest"' + dx + '>' +
+        '<button class="weg-btn" data-action="edit-set-del"' + dx + ' aria-label="Satz entfernen">' + Icons.sym('zu') + '</button></div>';
     });
-    h += '<button class="add-set-btn" data-action="edit-set-add" data-x="' + xi + '">+ Satz</button></div>';
+    h += '<button class="add-set-btn" data-action="edit-set-add" data-x="' + xi + '" aria-label="Satz hinzufügen">' + Icons.sym('plus') + 'Satz</button></div>';
   });
-  h += '<button class="btn btn-block btn-soft" data-action="edit-ex-add">+ Übung hinzufügen</button>' +
+  h += '<button class="btn btn-block btn-soft" data-action="edit-ex-add">' + Icons.sym('plus') + 'Übung hinzufügen</button>' +
     '<button class="btn btn-block btn-primary mt-l" data-action="wo-edit-save">Speichern</button>';
   return h;
 }
@@ -3033,17 +3319,19 @@ function saveWorkoutEdit() {
     if (exById(wex.exId).bw) wex.sets.forEach(s => { if (s.kg == null) s.kg = 0; });
   });
   /* Kein stilles Verwerfen: Sätze mit Wdh. aber fehlendem Gewicht blockieren die Speicherung */
-  for (const wex of d.exercises) {
-    if (wex.sets.some(s => s.reps != null && s.reps > 0 && s.kg == null)) {
-      showToast('Gewicht fehlt bei ' + exById(wex.exId).name);
+  for (const [x, wex] of d.exercises.entries()) {
+    const offen = wex.sets.findIndex(s => s.reps != null && s.reps > 0 && s.kg == null);
+    if (offen >= 0) {
+      fehlt('Gewicht fehlt bei ' + exById(wex.exId).name, '[data-einput="kg"][data-x="' + x + '"][data-s="' + offen + '"]');
       return;
     }
   }
   /* nur wirklich leere Zeilen (ohne Wdh.) entfernen */
-  d.exercises = d.exercises
+  const gueltig = d.exercises
     .map(wex => ({ ...wex, sets: wex.sets.filter(s => s.reps != null && s.reps > 0) }))
     .filter(wex => wex.sets.length);
-  if (!d.exercises.length) { showToast('Keine gültigen Sätze — lösche stattdessen das Training'); return; }
+  if (!gueltig.length) { showToast('Keine gültigen Sätze. Lösche stattdessen das Training.'); return; }
+  d.exercises = gueltig;
   const i = S.workouts.findIndex(w => w.id === d.id);
   if (i >= 0) S.workouts[i] = d;
   S.workouts.sort((a, b) => a.startedAt - b.startedAt);
@@ -3057,20 +3345,18 @@ function saveWorkoutEdit() {
 function renderUebungen() {
   if (uebSub) return renderUebungDetail();
   let h = '<h1 class="view-title">Übungen</h1>' +
-    '<div class="such-feld"><svg class="such-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6"/><path d="M15 15l4.5 4.5"/></svg>' +
-    '<input class="input" type="search" aria-label="Übung suchen" placeholder="Übung suchen…" value="' + esc(uebFilter.q) + '" data-finput="q"></div>' +
+    suchFeldHtml(uebFilter.q, 'data-finput="q"') +
     '<div class="chip-row">' + ['Alle'].concat(MGS).map(m =>
       '<button class="chip' + ((uebFilter.mg || 'Alle') === m ? ' active' : '') + '" data-action="filter-mg" data-mg="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div>' +
     '<div class="chip-row">' + ['Alle Geräte'].concat(EQS).map(m =>
       '<button class="chip' + ((uebFilter.eq || 'Alle Geräte') === m ? ' active' : '') + '" data-action="filter-eq" data-eq="' + esc(m) + '">' + esc(m) + '</button>').join('') + '</div>' +
     '<div id="ueb-list">' + uebListHtml() + '</div>' +
-    '<button class="btn btn-block btn-soft" data-action="cu-new">+ Eigene Übung</button>';
+    '<button class="btn btn-block btn-soft" data-action="cu-new">' + Icons.sym('plus') + 'Eigene Übung</button>';
   return h;
 }
 function uebListHtml() {
-  const q = uebFilter.q.trim().toLowerCase();
   const list = allExercises().filter(e =>
-    (!q || e.name.toLowerCase().includes(q)) &&
+    sucheTrifft(e, uebFilter.q) &&
     (!uebFilter.mg || e.mg === uebFilter.mg) &&
     (!uebFilter.eq || e.eq === uebFilter.eq));
   let h = '';
@@ -3091,7 +3377,7 @@ function uebListHtml() {
         '<div class="li-main"><div class="li-title li-title-sm">' + esc(e.name) +
         (e.id.indexOf('cu-') === 0 ? ' <span class="tag">eigene</span>' : '') + '</div>' +
         '<div class="meta-row"><span>' + esc(e.eq) + '</span>' + (e.compound ? '<span>Grundübung</span>' : '') + '</div></div>' +
-        (side ? '<div class="li-side">' + side + '</div>' : '') + '<span class="chev">›</span></button>';
+        (side ? '<div class="li-side">' + side + '</div>' : '') + CHEV + '</button>';
     }
   }
   return h || leerHtml('suche', 'Keine Übung gefunden',
@@ -3103,7 +3389,7 @@ function renderUebungDetail() {
   const sess = sessionsFor(ex.id);
   const bests = prBests(ex.id);
   const os = S.exerciseSettings[ex.id] || {};
-  let h = '<button class="back-btn" data-action="ueb-back">‹ Übungen</button>' +
+  let h = '<button class="back-btn" data-action="ueb-back">' + Icons.sym('zurueck') + 'Übungen</button>' +
     '<div class="detail-head">' + Icons.thumb(ex, true) +
     '<h1 class="view-title view-title-sm view-title-flush">' + esc(ex.name) +
     '<small><span class="tag">' + esc(ex.mg) + '</span><span class="tag">' + esc(ex.eq) + '</span>' +
@@ -3132,7 +3418,7 @@ function renderUebungDetail() {
   if (nurKoerpergewicht) {
     h += chartCard('Wiederholungen', Charts.lineChart({
       points: mk(wex => { const r = workingSets(wex).map(s => s.reps); return r.length ? Math.max(...r) : null; }, 'Wdh.'),
-      einheit: 'Wdh.', leer: 'Noch keine Einheiten'
+      einheit: 'Wdh.', ganz: true, leer: 'Noch keine Einheiten'
     }), 'bester Satz je Einheit' + prHinweis);
   } else {
     h += chartCard('Geschätztes 1RM', Charts.lineChart({
@@ -3153,7 +3439,7 @@ function renderUebungDetail() {
   /* Übungs-Einstellungen */
   h += '<div class="section-title">Einstellungen</div>' +
     '<div class="setting-row"><div class="li-main"><div class="li-title li-title-sm">Pausenziel</div>' +
-    '<div class="li-sub">leer = Standard (' + fmtMinSek(pauseStandard(ex.id)) + ' min' +
+    '<div class="li-sub">leer = Standard (' + fmtMinSek(pauseStandard(ex.id)) + '\u00a0min' +
     (S.settings.coach !== false ? ' · Coach-Wert für ' + esc(ex.mg) : '') + ')</div></div>' +
     '<input class="input-mini" inputmode="numeric" placeholder="auto" value="' + (os.restSec || '') + '" data-exset="restSec" data-id="' + esc(ex.id) + '"><span class="li-sub">s</span></div>' +
     '<div class="form-row"><label>Notiz (z. B. Sitzeinstellung, Griffbreite)</label>' +
@@ -3163,12 +3449,12 @@ function renderUebungDetail() {
   h += '<div class="section-title">Historie</div>';
   if (!sess.length) h += '<div class="empty"><p>Noch keine Einheiten mit dieser Übung.</p></div>';
   [...sess].reverse().slice(0, 20).forEach(({ w, wex }) => {
-    h += '<div class="card" style="padding:10px 14px"><div class="li-sub" style="margin-bottom:2px">' + fmtDatumLang(w.startedAt) + '</div>' +
+    h += '<div class="card card-dicht"><div class="li-sub">' + fmtDatumLang(w.startedAt) + '</div>' +
       '<div class="li-title li-title-sm">' +
       wex.sets.map(s => (s.warmup ? '(' : '') + fmtKg(s.kg) + '×' + s.reps + (s.warmup ? ')' : '')).join(' · ') + '</div></div>';
   });
   if (ex.id.indexOf('cu-') === 0) {
-    h += '<button class="btn btn-block mt-m" data-action="cu-edit" data-id="' + esc(ex.id) + '">Übung bearbeiten (Name, Muskelgruppe, Gerät)</button>';
+    h += '<button class="btn btn-block mt-m" data-action="cu-edit" data-id="' + esc(ex.id) + '">Übung bearbeiten</button>';
     h += '<button class="btn btn-block btn-danger mt-m" data-action="cu-del" data-id="' + esc(ex.id) + '">Eigene Übung löschen</button>';
   }
   return h;
@@ -3194,8 +3480,8 @@ function schnittProWocheHtml(vorwoche) {
   if (!n) return vorwoche ? '<div class="stat-delta flat">Vorwoche: ' + vorwoche + '</div>' : '';
   return '<div class="stat-delta flat">Ø ' + fmtKg(Math.round(n / 12 * 10) / 10) + ' pro Woche</div>';
 }
-function statTile(val, lab, delta, blau) {
-  return '<div class="stat-tile' + (blau ? ' stat-blau' : '') + '"><div class="stat-val">' + val + '</div>' +
+function statTile(val, lab, delta) {
+  return '<div class="stat-tile"><div class="stat-val">' + val + '</div>' +
     '<div class="stat-lab">' + esc(lab) + '</div>' + (delta || '') + '</div>';
 }
 function renderProfil() {
@@ -3223,17 +3509,17 @@ function renderProfil() {
       'Sobald du trainierst, entstehen hier deine Kennzahlen: Wochenvolumen je Muskelgruppe, Trainings pro Woche und deine letzten Bestleistungen.');
   }
   h += '<div class="stat-grid">' +
-    statTile(gesamt, 'Trainings gesamt', '', true) +
+    statTile(gesamt, 'Trainings gesamt', '') +
     /* Kein Delta gegen die Vorwoche: am Montag steht hier zwangsläufig ein Minus,
        das nichts über die Form aussagt. Der Zwölf-Wochen-Schnitt ist der ehrliche Bezug. */
-    statTile(woche, 'diese Woche', schnittProWocheHtml(wocheVor), true) +
-    statTile(fmtVol(ton30), 'Volumen · 30 Tage', tonVor30 > 0 ? deltaHtml((ton30 - tonVor30) / 1000, 't ggü. Vormonat', true) : '') +
-    statTile(pr30, 'PRs · 30 Tage', deltaHtml(pr30 - prVor30, 'ggü. Vormonat', true)) +
+    statTile(woche, 'diese Woche', schnittProWocheHtml(wocheVor)) +
+    statTile(fmtVol(ton30), 'Volumen · 30\u00a0Tage', tonVor30 > 0 ? deltaHtml((ton30 - tonVor30) / 1000, 't ggü. Vormonat', true) : '') +
+    statTile(pr30, 'PRs · 30\u00a0Tage', deltaHtml(pr30 - prVor30, 'ggü. Vormonat', true)) +
     '</div>';
   if (S.runs.length) {
     h += '<div class="stat-grid">' +
       statTile(S.runs.length, 'Läufe gesamt', '') +
-      statTile(fmtKg(Math.round(km30 * 10) / 10) + ' km', 'gelaufen · 30 Tage', kmVor30 > 0 ? deltaHtml(km30 - kmVor30, 'km ggü. Vormonat', true) : '') +
+      statTile(fmtKg(Math.round(km30 * 10) / 10) + ' km', 'gelaufen · 30\u00a0Tage', kmVor30 > 0 ? deltaHtml(km30 - kmVor30, 'km ggü. Vormonat', true) : '') +
       '</div>';
   }
   /* Reha direkt hinter die Kopfkacheln: Steht eine Ampel auf Rot, ist das die
@@ -3252,7 +3538,7 @@ function renderProfil() {
   const bars = weeks.map((wk, i) => ({
     label: String(kwNummer(wk.start)), value: wert(wk), laufend: i === weeks.length - 1,
     tip: wk.label + (i === weeks.length - 1 ? ' (läuft)' : '') + ': ' +
-      (statMode === 'saetze' ? wert(wk) + ' Sätze' : fmtVol(wert(wk)))
+      (statMode === 'saetze' ? zaehl(wert(wk), 'Satz', 'Sätze') : fmtVol(wert(wk)))
   }));
   const zone = (statMode === 'saetze' && statMg !== 'Alle' && Coach.VOLUMEN[statMg]) ? Coach.VOLUMEN[statMg] : null;
   h += '<div class="card chart-card"><div class="chart-head">' +
@@ -3260,16 +3546,16 @@ function renderProfil() {
     '<div class="chart-sub">' + (zone ? 'Sätze/Woche · effizient bis ' + zone.ziel + ', Obergrenze ' + zone.max : 'letzter Balken: laufende Woche') + '</div></div>' +
     '<div class="seg"><button class="' + (statMode === 'saetze' ? 'active' : '') + '" data-action="stat-mode" data-mode="saetze">Sätze</button>' +
     '<button class="' + (statMode === 'tonnage' ? 'active' : '') + '" data-action="stat-mode" data-mode="tonnage">Tonnage</button></div></div>' +
-    Charts.barChart({ bars, zone, yFmt: statMode === 'tonnage' ? fmtVol : undefined, leer: 'Noch keine Trainingsdaten' }) + '</div>';
+    Charts.barChart({ bars, zone, ganz: true, yFmt: statMode === 'tonnage' ? fmtVol : undefined, leer: 'Noch keine Trainingsdaten' }) + '</div>';
   /* Trainings pro Woche (Kraft + Läufe) */
   const runsProWoche = weeks.map(wk => S.runs.filter(r => r.startedAt >= wk.start && r.startedAt < wk.end).length);
   h += '<div class="section-title">Trainings pro Woche</div><div class="card chart-card">' +
     Charts.barChart({
       bars: weeks.map((wk, i) => ({
         label: String(kwNummer(wk.start)), value: wk.workouts + runsProWoche[i], laufend: i === weeks.length - 1,
-        tip: wk.label + ': ' + wk.workouts + ' Kraft · ' + runsProWoche[i] + ' Läufe'
+        tip: wk.label + ': ' + wk.workouts + ' Kraft · ' + zaehl(runsProWoche[i], 'Lauf', 'Läufe')
       })),
-      leer: 'Noch keine Trainingsdaten'
+      ganz: true, leer: 'Noch keine Trainingsdaten'
     }) + '</div>';
   /* PR-Liste — die Zahl steht vorn, das Abzeichen wiederholt sie nicht */
   h += '<div class="section-title">Letzte Bestleistungen</div>';
@@ -3289,11 +3575,39 @@ function renderProfil() {
 }
 
 /* ---------- View: Daten (Persönliches + Einstellungen) ---------- */
+/* Aufbau ab v48: vorne steht, was man braucht (Gewicht), dahinter eine kurze Liste
+   mit dem jeweiligen Stand. Die Einstellungen selbst liegen eine Ebene tiefer. */
+const DATEN_SEITEN = {
+  darstellung: { titel: 'Darstellung und Signale', html: datenDarstellungHtml },
+  training: { titel: 'Coach und Training', html: datenTrainingHtml },
+  reha: { titel: 'Reha-Modus', html: () => rehaEinstellungenHtml() },
+  verbindungen: { titel: 'Strava und Pausen-Push', html: datenVerbindungenHtml },
+  sicherung: { titel: 'Daten und Backup', html: datenSicherungHtml }
+};
+function datenZeile(seite, symbol, farbe, titel, stand) {
+  return '<button class="li-item" data-action="daten-seite" data-seite="' + seite + '"><span class="li-icon ' + farbe + '">' + Icons.sym(symbol) + '</span>' +
+    '<div class="li-main"><div class="li-title">' + titel + '</div><div class="li-sub">' + esc(stand) + '</div></div>' + CHEV + '</button>';
+}
+function waehlerHtml(attr, optionen, wert) {
+  return '<span class="waehler"><select ' + attr + '>' + optionen.map(o =>
+    '<option value="' + o[0] + '"' + (String(wert) === String(o[0]) ? ' selected' : '') + '>' + esc(o[1]) + '</option>').join('') + '</select></span>';
+}
+/* Studienangaben: wichtig, aber nicht das, wofür man die Seite öffnet. */
+function quellenHtml(text) {
+  return '<details class="quellen"><summary>Quellen</summary><div class="mini-note">' + esc(text) + '</div></details>';
+}
+/* Kurzer Satz sichtbar, der Rest auf Wunsch: Erklärungen sollen da sein, nicht im Weg. */
+function infoHtml(kurz, lang) {
+  return '<details class="info-box info-mehr"><summary><span>' + kurz + '</span>' + Icons.sym('info') + '</summary><div class="info-lang">' + lang + '</div></details>';
+}
 function renderDaten() {
   const st = S.settings;
+  const seite = DATEN_SEITEN[datenSub];
+  if (seite) {
+    return '<button class="back-btn" data-action="daten-home">' + Icons.sym('zurueck') + 'Daten</button>' +
+      '<h1 class="view-title view-title-sm">' + seite.titel + '</h1>' + seite.html();
+  }
   let h = '<h1 class="view-title">Daten</h1>' + warnHtml(true);
-  /* Persönliche Daten */
-  h += '<div class="section-title">Persönliche Daten</div>';
   h += '<div class="card chart-card"><h3>Körpergewicht</h3>';
   if (S.bodyweight.length) {
     const letzte = S.bodyweight[S.bodyweight.length - 1];
@@ -3319,60 +3633,84 @@ function renderDaten() {
     h += '<div class="mini-note">Kräftige Linie: 7-Tage-Durchschnitt. Dünn dahinter: die einzelnen Messungen.</div>';
   } else {
     h += leerHtml('waage', 'Noch kein Gewicht erfasst',
-      'Trag dein Gewicht ein paar Mal pro Woche ein — nach etwa zwei Wochen zeigt der 7-Tage-Schnitt die tatsächliche Richtung.');
+      'Trag dein Gewicht ein paar Mal pro Woche ein – nach etwa zwei Wochen zeigt der 7-Tage-Schnitt die tatsächliche Richtung.');
   }
-  h += '<button class="btn btn-block btn-soft bw-btn" data-action="bw-add">+ Gewicht eintragen</button></div>';
-  h += settingRow('Größe', 'in cm — für den BMI', miniInput('groesseCm', st.groesseCm || ''));
-  h += '<div class="section-title">Darstellung & Signale</div>' +
-    (neeleAn()
-      ? settingRow('Design', 'Im Neele-Modus gilt das helle Design in Pink und Weiß. Deine Auswahl ist gemerkt und gilt wieder, sobald der Modus aus ist.',
-          '<span class="li-sub">Neele</span>')
+  h += '<button class="btn btn-block btn-soft bw-btn" data-action="bw-add">' + Icons.sym('plus') + 'Gewicht eintragen</button></div>';
+  h += settingRow('Größe', 'in cm, für den BMI', miniInput('groesseCm', st.groesseCm || ''));
+  h += '<div class="section-title">Einstellungen</div>';
+  const design = neeleAn() ? 'Neele' : ({ auto: 'Automatisch', hell: 'Hell', dunkel: 'Dunkel' })[st.theme] || 'Automatisch';
+  h += datenZeile('darstellung', 'anzeige', 'grau', 'Darstellung und Signale', design + (st.sound ? ' · Ton an' : ' · Ton aus'));
+  h += datenZeile('training', 'coach', '', 'Coach und Training', st.coach !== false ? 'Coach an' + (neeleAn() ? ' · Neele-Modus' : '') : 'Coach aus');
+  if (st.coach !== false && !neeleAn()) {
+    const reha = rehaAktiveGruppen();
+    h += datenZeile('reha', 'reha', 'rot', 'Reha-Modus', reha.length ? reha.map(mg => mg + ' · Stufe ' + Coach.rehaStufe(rehaWerte(mg).stufe).nr).join(', ') : 'Aus');
+  }
+  h += datenZeile('verbindungen', 'glocke', 'orange', 'Strava und Pausen-Push',
+    (stravaVerbunden() ? 'Strava verbunden' : 'Strava aus') + ' · Push ' + (st.push.aktiv ? 'an' : 'aus'));
+  h += datenZeile('sicherung', 'sichern', 'gruen', 'Daten und Backup', st.lastExport ? 'Export ' + relTage(st.lastExport) : 'Noch kein Export');
+  h += '<div class="section-title">App</div><button class="li-item" data-action="app-update"><span class="li-icon">' + Icons.sym('neu') + '</span>' +
+    '<div class="li-main"><div class="li-title">Nach Update suchen</div><div class="li-sub li-sub-wrap">Version ' + esc(APP_VERSION) + ' · aktualisiert sich selbst</div></div></button>';
+  return h;
+}
+function datenDarstellungHtml() {
+  const st = S.settings;
+  return (neeleAn()
+      ? settingRow('Design', 'Im Neele-Modus gilt das helle Design in Pink und Weiß. Deine Auswahl gilt wieder, sobald der Modus aus ist.',
+          '<span class="li-side">Neele</span>')
       : settingRow('Design', 'Automatisch folgt dem System',
-          '<select data-set="theme">' +
-          [['auto', 'Automatisch'], ['hell', 'Hell'], ['dunkel', 'Dunkel']].map(o =>
-            '<option value="' + o[0] + '"' + (st.theme === o[0] ? ' selected' : '') + '>' + o[1] + '</option>').join('') + '</select>')) +
-    settingRow('Ton', 'Glockenton am Pausenende — mischt sich mit laufender Musik, ohne sie zu stoppen',
-      switchHtml('sound', st.sound)) +
-    settingRow('Benachrichtigung', 'Systemmeldung am Pausenende; die Erlaubnis fragt dein Gerät beim ersten abgehakten Satz ab',
+          waehlerHtml('data-set="theme" aria-label="Design"', [['auto', 'Automatisch'], ['hell', 'Hell'], ['dunkel', 'Dunkel']], st.theme))) +
+    settingRow('Goku-Maskottchen', 'Begrüßt dich auf der Startseite und feiert dein Trainingsende', switchHtml('goku', st.goku !== false)) +
+    '<div class="section-title">Signale</div>' +
+    settingRow('Haptik', HAPTIK_WEG === null ? 'Dieses Gerät kann im Browser keine Haptik'
+      : 'Kurzer Tick bei Haken, Werten und Auswahl' + (HAPTIK_WEG === 'schalter' ? '. Auf dem iPhone muss dafür „Systemhaptik“ an sein.' : ', dazu Vibration am Pausenende'),
+      switchHtml('vibration', st.vibration)) +
+    settingRow('Ton', 'Gong am Pausenende, mischt sich mit laufender Musik', switchHtml('sound', st.sound)) +
+    settingRow('Benachrichtigung', 'Systemmeldung am Pausenende. Dein Gerät fragt beim ersten abgehakten Satz um Erlaubnis.',
       switchHtml('benachrichtigung', st.benachrichtigung !== false)) +
-    settingRow('Signal bei gesperrtem Handy', 'Hält die App per stiller Tonspur auch gesperrt wach — unterbricht dabei aber deine Musik. Aus (Standard): Der Bildschirm bleibt während der Pause einfach an.',
-      switchHtml('hintergrundSignal', st.hintergrundSignal === true)) +
-    settingRow('Vibration', 'wo unterstützt (Android)',
-      switchHtml('vibration', st.vibration));
-  h += '<div class="section-title">Training</div>' +
-    settingRow('Intelligenter Coach', 'Pausen, Steigerungen und Wdh.-Ziele je nach Übungstyp & Muskelgruppe (evidenzbasiert), mit RPE-Autoregulation und Deload-Logik', switchHtml('coach', st.coach !== false)) +
-    settingRow('Goku-Maskottchen', 'Son Goku begrüßt dich auf der Startseite und feiert dein Trainingsende — nie während des Trainings', switchHtml('goku', st.goku !== false)) +
-    settingRow('Neele-Modus', 'Passt die App an Neele an: eigenes Design in Pink und Weiß, keine Knie-Reha, kein Bankdrück-Block, Pausenziele 30 s kürzer, und bei leichten Gewichten fragt der Coach, ob ein Schritt von 1 kg möglich ist. Gespeicherte Daten bleiben unverändert.', switchHtml('neele', st.neele === true));
-  if (st.coach !== false && neeleAn()) {
-    h += '<div class="info-box">Neele-Modus aktiv. Reha und Periodisierung ruhen und sind ausgeblendet, ihre Daten bleiben gespeichert. ' +
+    settingRow('Signal bei gesperrtem Handy', 'Hält die App über eine stille Tonspur wach, unterbricht dabei aber deine Musik. Ist es aus, bleibt der Bildschirm in der Pause an.',
+      switchHtml('hintergrundSignal', st.hintergrundSignal === true));
+}
+function datenTrainingHtml() {
+  const st = S.settings;
+  let h = settingRow('Intelligenter Coach', 'Schlägt Gewichte, Wiederholungen und Pausen vor, mit Rücksicht auf RPE und Deload', switchHtml('coach', st.coach !== false)) +
+    settingRow('Neele-Modus', 'Eigenes Design in Pink und Weiß, ohne Knie-Reha und Bankdrück-Block, Pausen 30 s kürzer, auf Wunsch 1-kg-Schritte. Gespeicherte Daten bleiben unverändert.', switchHtml('neele', st.neele === true));
+  if (st.coach === false) {
+    return h + '<div class="section-title">Standardwerte</div>' +
+      settingRow('Pause Grundübung', 'in Sekunden', miniInput('restCompound', st.restCompound)) +
+      settingRow('Pause Isolationsübung', 'in Sekunden', miniInput('restIsolation', st.restIsolation)) +
+      settingRow('Schritt Oberkörper', 'in kg', miniInput('incUpper', fmtInput(st.incUpper))) +
+      settingRow('Schritt Beine und Gesäß', 'Grundübungen, in kg', miniInput('incLower', fmtInput(st.incLower)));
+  }
+  h += '<div class="section-title">Gut zu wissen</div>';
+  if (neeleAn()) {
+    h += infoHtml('Im Neele-Modus gelten dieselben Trainingsregeln, nur die Pausen sind kürzer.',
+      'Reha und Periodisierung ruhen und sind ausgeblendet, ihre Daten bleiben gespeichert. ' +
       'Die Regeln für Steigerung, Satzzahl und Wochen-Check sind dieselben wie sonst: Frauen bauen relativ gesehen genauso gut auf wie Männer ' +
       '(Refalo et al. 2025; Roberts et al. 2020). Kürzer sind nur die Pausen, weil die Erholung zwischen den Sätzen im Mittel schneller geht ' +
-      '(Nuckols et al. 2026). Training nach Zyklusphase ist bewusst nicht eingebaut — die Studienlage zeigt dafür keinen Vorteil ' +
-      '(Colenso-Semple et al. 2023).</div>';
+      '(Nuckols et al. 2026). Training nach Zyklusphase ist bewusst nicht eingebaut – die Studienlage zeigt dafür keinen Vorteil ' +
+      '(Colenso-Semple et al. 2023).');
   }
-  if (st.coach !== false && !neeleAn()) h += rehaEinstellungenHtml();
-  if (st.coach !== false) {
-    h += '<div class="info-box">Der Coach setzt die Standards automatisch — z. B. ~' + fmtMinSek(Coach.pauseFuer({ mg: 'Beine' }, pauseDelta())) + ' min Pause und ~5-%-Schritte bei Beine-Grundübungen, ' + fmtMinSek(Coach.pauseFuer({ mg: 'Bizeps' }, pauseDelta())) + ' min und kleinste Schritte bei Bizeps &amp; Co. Pro Plan oder pro Übung kannst du die Pause weiterhin manuell überschreiben. Im Training zeigt dir „Warum?" die Begründung jeder Empfehlung.</div>';
-  } else {
-    h += settingRow('Pause Grundübung', 'Standard in Sekunden', miniInput('restCompound', st.restCompound)) +
-      settingRow('Pause Isolationsübung', 'Standard in Sekunden', miniInput('restIsolation', st.restIsolation)) +
-      settingRow('Steigerungsschritt', 'Oberkörper (kg)', miniInput('incUpper', fmtInput(st.incUpper))) +
-      settingRow('Steigerungsschritt', 'Beine/Gesäß-Grundübungen (kg)', miniInput('incLower', fmtInput(st.incLower)));
-  }
+  return h + infoHtml('Der Coach setzt Pausen und Schritte selbst. Pro Plan oder Übung kannst du die Pause überschreiben.',
+    'Beispiele: rund ' + fmtMinSek(Coach.pauseFuer({ mg: 'Beine' }, pauseDelta())) + '\u00a0min Pause und etwa 5 % je Schritt bei Beine-Grundübungen, ' +
+    fmtMinSek(Coach.pauseFuer({ mg: 'Bizeps' }, pauseDelta())) + '\u00a0min und kleinste Schritte bei Bizeps und Co. Im Training zeigt „Warum?“ die Begründung jeder Empfehlung.');
+}
+function datenVerbindungenHtml() {
+  const st = S.settings;
+  let h = '';
   /* Strava */
   h += '<div class="section-title">Strava</div>';
   const stv = st.strava;
   if (stravaVerbunden()) {
-    h += settingRow('Verbunden' + (stv.athlet ? ' als ' + stv.athlet : ''), 'Beendete Workouts und Läufe werden gepostet',
+    h += settingRow('Verbunden' + (stv.athlet ? ' als ' + stv.athlet : ''), 'Beendete Trainings und Läufe werden gepostet',
       '<span class="tag tag-gruen tag-aktiv">Aktiv</span>') +
       settingRow('Automatisch posten', 'nach jedem beendeten Training', switchHtml('stravaAuto', stv.autoPost !== false)) +
       '<button class="btn btn-block" data-action="strava-trennen">Strava trennen</button>';
   } else {
-    h += '<div class="info-box">Poste beendete Workouts automatisch als „Krafttraining"-Aktivität auf Strava (Läufe als Lauf). Einmalige Einrichtung über deinen eigenen kostenlosen Cloudflare-Worker — Anleitung unten.</div>' +
+    h += '<div class="info-box">Postet beendete Trainings und Läufe automatisch. Einmalige Einrichtung über deinen eigenen, kostenlosen Cloudflare-Worker.</div>' +
       '<div class="form-row"><label>Worker-URL</label><input class="input" placeholder="https://kraftlog-strava.….workers.dev" value="' + esc(stv.workerUrl || '') + '" data-sinput="workerUrl" autocapitalize="off" autocorrect="off"></div>' +
       '<div class="form-row"><label>Strava Client-ID</label><input class="input" inputmode="numeric" placeholder="z. B. 123456" value="' + esc(stv.clientId || '') + '" data-sinput="clientId"></div>' +
-      '<div class="row-2"><button class="btn btn-primary" data-action="strava-verbinden">Mit Strava verbinden</button>' +
-      '<button class="btn" data-action="strava-hilfe">Anleitung</button></div>';
+      '<button class="btn btn-block btn-primary" data-action="strava-verbinden">Mit Strava verbinden</button>' +
+      '<button class="btn btn-block mt-s" data-action="strava-hilfe">Anleitung</button>';
   }
   /* Zugangsschlüssel für den Worker (gilt für Strava UND Pausen-Push) */
   h += '<div class="form-row mt-m"><label>Zugangsschlüssel</label>' +
@@ -3380,33 +3718,36 @@ function renderDaten() {
     '<div class="mini-note">Schützt deinen Worker vor fremden Zugriffen (Strava und Pausen-Push) — muss auf allen Geräten gleich sein.</div>';
   /* Pausen-Push — mit Diagnose statt einem stummen Schalter */
   h += '<div class="section-title">Pausen-Push</div>';
-  h += '<div class="info-box">Der Push-Weckruf ist der <b>einzige</b> Weg, der bei gesperrtem Handy klingelt, ohne deine Musik zu stoppen. Er läuft über deinen Cloudflare-Worker — die App selbst schläft im Sperrbildschirm und kann dort nichts auslösen.</div>';
+  h += infoHtml('Klingelt auch bei gesperrtem Handy, ohne deine Musik zu stoppen.',
+    'Das ist der <b>einzige</b> Weg dafür: Die App selbst schläft im Sperrbildschirm und kann dort nichts auslösen, deshalb kommt der Weckruf von deinem Cloudflare-Worker.');
   h += pushDiagnoseHtml();
   if (S.settings.push.aktiv) {
-    h += settingRow('Übungsname in der Meldung', 'Zeigt z. B. „Pause vorbei — Bankdrücken, Satz 3". Der Übungsname verlässt dafür kurz dein Gerät (verschlüsselt zum Push-Dienst). Aus: nur „Pause vorbei".',
+    h += settingRow('Übungsname in der Meldung', 'Zum Beispiel „Bankdrücken, Satz 3“. Der Name geht dafür verschlüsselt an den Push-Dienst.',
       switchHtml('pushInhalt', st.pushInhalt === true));
-    h += '<div class="row-2" style="margin-top:2px"><button class="btn btn-primary" data-action="push-test">Test in 5 s</button>' +
+    h += '<div class="row-2"><button class="btn btn-primary" data-action="push-test">Test in 5 s</button>' +
       '<button class="btn" data-action="push-aus">Deaktivieren</button></div>';
   } else {
     h += '<button class="btn btn-block btn-primary" data-action="push-aktivieren">Pausen-Push aktivieren</button>';
   }
-  h += '<div class="section-title">Datenverwaltung</div>' +
-    '<div class="info-box">Deine Daten liegen im Browser-Speicher <b>dieses Geräts</b> und hängen am Speicherort der App — die Kraftlog.app also nicht verschieben oder umbenennen. Zum Übertragen auf ein anderes Gerät (z. B. iPhone) und als Backup: Export → Import.' +
-    (st.lastExport ? '<br>Letzter Export: ' + fmtDatumLang(st.lastExport) : '<br>Noch kein Export gemacht.') + '</div>' +
-    '<button class="btn btn-block btn-primary" data-action="export-json">Export als JSON-Datei</button>' +
-    '<button class="btn btn-block mt-m" data-action="export-clip">Export in Zwischenablage</button>' +
-    '<button class="btn btn-block mt-m" data-action="import-open">Import…</button>' +
-    '<button class="btn btn-block mt-m" data-action="strong-open">Import aus Strong (CSV)…</button>';
+  return h;
+}
+function datenSicherungHtml() {
+  const st = S.settings;
   let backup = null;
   try { backup = localStorage.getItem(BACKUP_KEY); } catch (e) { }
-  if (backup) h += '<button class="btn btn-block mt-m" data-action="backup-restore">Backup wiederherstellen</button>';
-  h += '<button class="btn btn-block btn-danger mt-xl" data-action="wipe">Alle Daten löschen…</button>';
-  /* App-Version & manuelles Update */
-  h += '<div class="section-title">App</div>' +
-    '<div class="info-box">Kraftlog aktualisiert sich beim Öffnen automatisch. Wenn eine neue Funktion noch fehlt, kannst du hier von Hand nach einem Update suchen — danach lädt die App kurz neu.</div>' +
-    '<button class="btn btn-block" data-action="app-update">Nach Update suchen</button>' +
-    '<div class="mini-note" style="text-align:center;margin-top:10px">Version ' + esc(APP_VERSION) + ' · ' + allExercises().length + ' Übungen · Daten-Schema v' + SCHEMA_VERSION + '</div>';
-  return h;
+  return infoHtml('Deine Daten liegen nur auf diesem Gerät. ' + (st.lastExport ? 'Letzter Export: ' + fmtDatumLang(st.lastExport) + '.' : 'Bisher gibt es keinen Export.'),
+      'Der Speicher hängt am Speicherort der App, die Kraftlog.app also nicht verschieben oder umbenennen. Als Backup und für den Umzug auf ein anderes Gerät: hier exportieren, dort importieren.') +
+    '<button class="btn btn-block btn-primary" data-action="export-json">' + Icons.sym('teilen') + 'Als Datei exportieren</button>' +
+    menueHtml([
+      menueZeile('kopie', 'In die Zwischenablage kopieren', 'export-clip'),
+      menueZeile('holen', 'Importieren', 'import-open'),
+      menueZeile('holen', 'Aus Strong importieren (CSV)', 'strong-open'),
+      backup ? menueZeile('neu', 'Backup wiederherstellen', 'backup-restore') : '',
+      /* Nur wenn es eng wird: Das alte Backup belegt so viel wie der ganze Verlauf. */
+      backup && speicherVoll ? menueZeile('loeschen', 'Altes Backup löschen, macht Platz', 'backup-loeschen', '', { gefahr: 1 }) : ''
+    ]) +
+    menueHtml([menueZeile('loeschen', 'Alle Daten löschen', 'wipe', '', { gefahr: 1 })]) +
+    '<div class="mini-note fussnote">' + allExercises().length + ' Übungen · Daten-Schema v' + SCHEMA_VERSION + '</div>';
 }
 /* ---------- Push-Diagnose ----------
    Der Weckruf im Sperrbildschirm hängt an einer Kette aus sieben Gliedern. Reißt
@@ -3425,30 +3766,30 @@ function pushDiagnose() {
   const rows = [];
   rows.push({
     ok: !!st.strava.workerUrl, titel: 'Worker-URL eingetragen',
-    text: st.strava.workerUrl ? esc(st.strava.workerUrl) : 'Fehlt — trag sie oben unter Strava ein. Ohne sie wird nie ein Weckruf geplant.'
+    text: st.strava.workerUrl ? esc(st.strava.workerUrl) : 'Fehlt – trag sie oben unter Strava ein. Ohne sie wird nie ein Weckruf geplant.'
   });
   rows.push({
     ok: !!st.workerKey, titel: 'Zugangsschlüssel eingetragen',
-    text: st.workerKey ? 'Gesetzt (auf allen Geräten derselbe)' : 'Fehlt — der Worker weist Anfragen ohne Schlüssel ab.'
+    text: st.workerKey ? 'Gesetzt (auf allen Geräten derselbe)' : 'Fehlt – der Worker weist Anfragen ohne Schlüssel ab.'
   });
   rows.push({
     ok: alsAppInstalliert(), titel: 'Als App vom Home-Bildschirm',
-    text: alsAppInstalliert() ? 'Ja' : 'Nein — iOS erlaubt Web-Push nur in der installierten PWA. In Safari: Teilen ▸ Zum Home-Bildschirm.'
+    text: alsAppInstalliert() ? 'Ja' : 'Nein – iOS erlaubt Web-Push nur in der installierten PWA. In Safari: Teilen ▸ Zum Home-Bildschirm.'
   });
   rows.push({
     ok: notif === 'granted', titel: 'Benachrichtigungen erlaubt',
     text: notif === 'granted' ? 'Ja'
-      : notif === 'denied' ? 'Abgelehnt — nur in iOS-Einstellungen ▸ Kraftlog wieder einschaltbar.'
+      : notif === 'denied' ? 'Abgelehnt – nur in iOS-Einstellungen ▸ Kraftlog wieder einschaltbar.'
       : notif === 'unsupported' ? 'Dieser Browser kennt keine Benachrichtigungen.'
-      : 'Noch nicht gefragt — wird beim ersten abgehakten Satz abgefragt.'
+      : 'Noch nicht gefragt – wird beim ersten abgehakten Satz abgefragt.'
   });
   rows.push({
     ok: !!(st.push && st.push.aktiv && st.push.sub), titel: 'Push-Abo beim Dienst registriert',
-    text: (st.push && st.push.aktiv && st.push.sub) ? 'Ja' : 'Noch nicht — unten „Pausen-Push aktivieren".'
+    text: (st.push && st.push.aktiv && st.push.sub) ? 'Ja' : 'Noch nicht – unten „Pausen-Push aktivieren“.'
   });
   rows.push({
     ok: null, titel: 'iOS: Töne für Kraftlog an',
-    text: 'Nicht prüfbar. Einstellungen ▸ Mitteilungen ▸ Kraftlog: „Töne" muss an sein und die Meldung darf nicht in der „Geplanten Zusammenfassung" landen.'
+    text: 'Nicht prüfbar. Einstellungen ▸ Mitteilungen ▸ Kraftlog: „Töne“ muss an sein und die Meldung darf nicht in der „Geplanten Übersicht“ landen.'
   });
   rows.push({
     ok: null, titel: 'Kein Fokus / Nicht stören',
@@ -3465,7 +3806,7 @@ function pushDiagnoseHtml() {
     '<span class="diag-kopf-text">' + (offen ? 'Bis dahin bleibt es im Sperrbildschirm still.' : 'Prüf den Rest mit einem Test-Push.') + '</span></div>' +
     rows.map(r =>
       '<div class="diag-row"><span class="diag-icon ' + (r.ok === true ? 'ok' : r.ok === false ? 'fehlt' : 'unklar') + '" aria-hidden="true">' +
-      (r.ok === true ? '✓' : r.ok === false ? '!' : '?') + '</span>' +
+      (r.ok === true ? Icons.sym('haken') : r.ok === false ? '!' : '?') + '</span>' +
       '<span class="diag-main"><span class="diag-titel">' + esc(r.titel) + '</span>' +
       '<span class="diag-text">' + r.text + '</span></span></div>').join('') +
     '</div>';
@@ -3520,7 +3861,7 @@ function exportClipboard() {
 }
 function exportTextarea(data) {
   openSheet('<div class="sheet-title">Export</div><div class="sheet-sub">Text markieren und kopieren:</div>' +
-    '<textarea class="input" style="min-height:150px" readonly data-action="ta-select">' + esc(data) + '</textarea>');
+    '<textarea class="input input-hoch" readonly data-action="ta-select">' + esc(data) + '</textarea>');
   S.settings.lastExport = Date.now();
   save();
 }
@@ -3532,7 +3873,7 @@ function tryImport(text) {
     return;
   }
   if (obj.schemaVersion > SCHEMA_VERSION) { showToast('Datei stammt aus einer neueren App-Version'); return; }
-  try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { }
+  const gesichert = backupAnlegen();
   readOnly = false;
   S = migrate(mergeState(obj));
   verlaufSub = null; uebSub = null; trainSub = null; editDraft = null; tplDraft = null;
@@ -3540,7 +3881,7 @@ function tryImport(text) {
   closeSheet();
   applyTheme();
   render();
-  showToast('Import erfolgreich — vorherige Daten als Backup gesichert');
+  showToast(gesichert ? 'Import erfolgreich, vorherige Daten als Backup gesichert' : 'Import erfolgreich, für ein Backup war kein Platz');
 }
 
 /* ---------- Strong-Import (CSV) ----------
@@ -3820,10 +4161,10 @@ function exportPlaene(ids) {
     a.click();
     a.remove();
     setTimeout(() => URL.revokeObjectURL(url), 4000);
-    showToast(tpls.length + ' Pläne exportiert: ' + name);
+    showToast(zaehl(tpls.length, 'Plan', 'Pläne') + ' exportiert: ' + name);
   } catch (e) {
     openSheet('<div class="sheet-title">Pläne exportieren</div><div class="sheet-sub">Text markieren und kopieren:</div>' +
-      '<textarea class="input" style="min-height:150px" readonly data-action="ta-select">' + esc(json) + '</textarea>');
+      '<textarea class="input input-hoch" readonly data-action="ta-select">' + esc(json) + '</textarea>');
   }
 }
 /* Plan-Import in zwei Schritten (ab v47).
@@ -3859,7 +4200,7 @@ function planImportSheet() {
   const pi = planImport;
   if (!pi) return;
   let h = '<div class="sheet-title">Pläne importieren</div>' +
-    '<div class="sheet-sub">Wähle je Plan, was passieren soll. „Ersetzen" tauscht nur die Übungen aus: Name und Platz im Wochenplan bleiben. ' +
+    '<div class="sheet-sub">Wähle je Plan, was passieren soll. „Ersetzen“ tauscht nur die Übungen aus: Name und Platz im Wochenplan bleiben. ' +
     'Vor dem Ersetzen oder Anhängen wird der aktuelle Stand als Backup gesichert.</div>';
   pi.plaene.forEach((t, i) => {
     const name = String(t.name).trim();
@@ -3867,11 +4208,11 @@ function planImportSheet() {
     /* Der gleichnamige Plan steht in beiden Gruppen oben: Er ist fast immer gemeint. */
     const ziele = S.templates.slice().sort((x, y) => (y === gleich ? 1 : 0) - (x === gleich ? 1 : 0));
     const gruppe = (wert, titel, wort) => '<optgroup label="' + titel + '">' +
-      ziele.map(z => '<option value="' + wert + ':' + esc(z.id) + '">' + wort + ' „' + esc(z.name) + '"</option>').join('') + '</optgroup>';
-    h += '<div class="form-row"><label>' + esc(name) + ' · ' + t.exercises.length + ' Übungen</label>' +
+      ziele.map(z => '<option value="' + wert + ':' + esc(z.id) + '">' + wort + ' „' + esc(z.name) + '“</option>').join('') + '</optgroup>';
+    h += '<div class="form-row"><label>' + esc(name) + ' · ' + zaehl(t.exercises.length, 'Übung', 'Übungen') + '</label>' +
       '<select class="input" data-planimp="' + i + '" aria-label="Was mit ' + esc(name) + ' passieren soll">' +
       (gleich
-        ? '<option value="skip">Überspringen („' + esc(gleich.name) + '" gibt es schon)</option>'
+        ? '<option value="skip">Überspringen („' + esc(gleich.name) + '“ gibt es schon)</option>'
         : '<option value="neu">Als neuen Plan anlegen</option><option value="skip">Überspringen</option>') +
       gruppe('ersetzen', 'Bestehenden Plan ersetzen', 'Ersetzt') +
       gruppe('anhaengen', 'An bestehenden Plan anhängen', 'Anhängen an') +
@@ -3894,9 +4235,7 @@ function planImportAnwenden(obj, wahl) {
   }
   /* Ersetzen und Anhängen ändern bestehende Pläne: vorher den ganzen Stand sichern,
      „Backup wiederherstellen" unter Daten macht es rückgängig. */
-  if (w.some(x => /^(ersetzen|anhaengen):/.test(x))) {
-    try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { }
-  }
+  if (w.some(x => /^(ersetzen|anhaengen):/.test(x))) erg.backup = backupAnlegen();
   /* Mitgelieferte eigene Übungen anlegen bzw. per Name auf vorhandene umleiten */
   const remap = {};
   (Array.isArray(obj.customExercises) ? obj.customExercises : []).forEach(c => {
@@ -3973,18 +4312,23 @@ function planImportFertig(erg) {
   liste('Ergänzt', erg.angehaengt);
   liste('Übersprungen', erg.uebersprungen);
   liste('Nicht geändert, weil das Training dazu gerade läuft', erg.laeuft);
-  if (erg.doppelt) zeilen.push(erg.doppelt + (erg.doppelt === 1 ? ' Übung stand' : ' Übungen standen') + ' schon im Plan und wurde nicht doppelt angehängt.');
-  if (erg.notizen) zeilen.push(erg.notizen + (erg.notizen === 1 ? ' Übungs-Notiz' : ' Übungs-Notizen') + ' übernommen. Eigene Notizen bleiben unangetastet.');
-  if (geaendert) zeilen.push('Der Stand von vorher liegt als Backup bereit: Daten, „Backup wiederherstellen".');
+  if (erg.doppelt) zeilen.push(erg.doppelt + (erg.doppelt === 1 ? ' Übung stand' : ' Übungen standen') + ' schon im Plan und ' + (erg.doppelt === 1 ? 'wurde' : 'wurden') + ' nicht doppelt angehängt.');
+  if (erg.notizen) zeilen.push(erg.notizen + (erg.notizen === 1 ? ' Übungsnotiz' : ' Übungsnotizen') + ' übernommen. Eigene Notizen bleiben unangetastet.');
+  if (geaendert) zeilen.push(erg.backup
+    ? 'Der Stand von vorher liegt als Backup bereit: Daten → Daten und Backup → „Backup wiederherstellen“.'
+    : 'Für ein Backup des Stands von vorher war kein Platz im Speicher.');
   openSheet('<div class="sheet-title">Pläne importiert</div><div class="sheet-sub">' + zeilen.join('<br>') + '</div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>');
 }
 
-function plaeneErgebnisSheet(erg, hinweis) {
-  openSheet('<div class="sheet-title">Pläne erstellt</div><div class="sheet-sub">' +
-    (erg.angelegt.length ? erg.angelegt.length + ' Pläne angelegt: <b>' + erg.angelegt.map(esc).join('</b>, <b>') + '</b>' : 'Keine neuen Pläne angelegt.') +
-    (erg.uebersprungen.length ? '<br>Übersprungen, weil der Name schon existiert: ' + erg.uebersprungen.map(esc).join(', ') : '') +
-    '<br><br>' + (hinweis || 'Jeder Plan entspricht deiner jeweils letzten Einheit dieses Workouts — inkl. Aufwärmsätzen und typischer Pausenzeit. Unter „Pläne verwalten" kannst du alles anpassen.') + '</div>' +
+function plaeneErgebnisSheet(erg) {
+  const n = erg.angelegt.length;
+  const zeilen = [];
+  if (n) zeilen.push((n === 1 ? 'Ein Plan' : n + ' Pläne') + ' angelegt: <b>' + erg.angelegt.map(esc).join('</b>, <b>') + '</b>');
+  if (erg.uebersprungen.length) zeilen.push('Übersprungen, weil der Name schon existiert: ' + erg.uebersprungen.map(esc).join(', '));
+  if (!zeilen.length) zeilen.push('In den Trainings war nichts, woraus ein Plan entstehen könnte.');
+  if (n) zeilen.push('<br>Jeder Plan entspricht der jeweils letzten Einheit mit diesem Namen, inklusive Aufwärmsätzen und typischer Pausenzeit. Ändern kannst du ihn über „…“ an seiner Kachel.');
+  openSheet('<div class="sheet-title">' + (n ? 'Pläne erstellt' : 'Keine neuen Pläne') + '</div><div class="sheet-sub">' + zeilen.join('<br>') + '</div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>');
 }
 
@@ -4014,11 +4358,11 @@ function importStrongCsv(text, standardEinheit, modus, originalNamen) {
   const iNote = col('workout notes', 'workout-notizen', 'notizen');
   const iRpe = col('rpe');
   if (iDate < 0 || iEx < 0) {
-    showToast('Spalten nicht erkannt — gefunden: ' + header.join(', '));
+    showToast('Spalten nicht erkannt. Gefunden: ' + header.join(', '));
     return;
   }
 
-  try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { }
+  const gesichert = backupAnlegen();
 
   /* Zeilen zu Workouts gruppieren (Datum + Workout-Name) */
   const gruppen = new Map();
@@ -4163,13 +4507,13 @@ function importStrongCsv(text, standardEinheit, modus, originalNamen) {
   verlaufSub = null;
   render();
   openSheet('<div class="sheet-title">Strong-Import fertig</div>' +
-    '<div class="sheet-sub">' + nWorkouts + ' Workouts mit ' + nSaetze + ' Sätzen importiert' +
-    (nLaeufe ? ' · ' + nLaeufe + ' Läufe' : '') +
-    (nPausen ? '<br>' + nPausen + ' Pausenzeiten übernommen' : '') +
-    (neueCustoms.size ? '<br>' + neueCustoms.size + ' unbekannte Übungen als „eigene Übungen" angelegt' : '') +
-    (nRad ? '<br>' + nRad + ' Radfahr-Einträge übersprungen (Kraftlog trackt Läufe, kein Rad)' : '') +
-    (nUebersprungen ? '<br>' + nUebersprungen + ' bereits vorhandene übersprungen' : '') +
-    '<br>Vorherige Daten wurden als Backup gesichert.</div>' +
+    '<div class="sheet-sub">' + zaehl(nWorkouts, 'Training', 'Trainings') + ' mit ' + zaehl(nSaetze, 'Satz', 'Sätzen') + ' importiert' +
+    (nLaeufe ? ' · ' + zaehl(nLaeufe, 'Lauf', 'Läufe') : '') +
+    (nPausen ? '<br>' + zaehl(nPausen, 'Pausenzeit', 'Pausenzeiten') + ' übernommen' : '') +
+    (neueCustoms.size ? '<br>' + zaehl(neueCustoms.size, 'unbekannte Übung als „eigene Übung“', 'unbekannte Übungen als „eigene Übungen“') + ' angelegt' : '') +
+    (nRad ? '<br>' + zaehl(nRad, 'Radfahr-Eintrag', 'Radfahr-Einträge') + ' übersprungen (Kraftlog trackt Läufe, kein Rad)' : '') +
+    (nUebersprungen ? '<br>' + zaehl(nUebersprungen, 'bereits vorhandenes', 'bereits vorhandene') + ' übersprungen' : '') +
+    '<br>' + (gesichert ? 'Vorherige Daten wurden als Backup gesichert.' : 'Für ein Backup der vorherigen Daten war kein Platz.') + '</div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fertig</button></div>');
 }
 
@@ -4194,7 +4538,7 @@ function workerFetch(pfad, opts) {
        * (z. B. entzogener Zugriff) werden 1:1 durchgereicht und anders behandelt */
       r.clone().json().then(d => {
         if (d && typeof d.message === 'string' && d.message.indexOf('Zugangsschlüssel') === 0) {
-          showToast('Zugangsschlüssel fehlt oder ist falsch (Daten → Zugangsschlüssel)');
+          showToast('Zugangsschlüssel fehlt oder ist falsch (Daten → Strava und Pausen-Push)');
         }
       }).catch(() => { });
     }
@@ -4265,7 +4609,7 @@ async function stravaPosteWorkout(wId, leise) {
     render();
     showToast('Auf Strava gepostet');
   } catch (e) {
-    if (!leise) showToast('Strava: ' + e.message + ' — später im Verlauf erneut versuchen');
+    if (!leise) showToast('Strava: ' + e.message + '. Später im Verlauf erneut versuchen');
   }
 }
 async function stravaPosteLauf(rId, leise) {
@@ -4297,6 +4641,7 @@ function stravaOAuthRueckkehr() {
   if (!S.settings.strava.workerUrl) return;
   stravaToken({ code }).then(() => {
     tab = 'daten';
+    datenSub = 'verbindungen';
     render();
     showToast('Mit Strava verbunden' + (S.settings.strava.athlet ? ' als ' + S.settings.strava.athlet : ''));
   }).catch(e => showToast('Strava-Verbindung fehlgeschlagen: ' + e.message));
@@ -4319,9 +4664,58 @@ function applyTheme() {
 }
 
 /* ---------- Aktionen (Klick-Dispatch über data-action) ---------- */
+/* Korrektur an einem abgehakten Satz: Die PR-Lage stimmt sofort, das Abzeichen
+   zieht nach. Ein Neuaufbau nähme dabei das offene Feld, die RPE-Auswahl oder den
+   Knopf unter dem Finger weg — er wartet, bis nichts davon mehr gebraucht wird. */
+let satzUhr = 0;
+function satzNachziehen() {
+  clearTimeout(satzUhr);
+  satzUhr = setTimeout(() => {
+    satzUhr = 0;
+    if (!S.activeWorkout) return;
+    const ae = document.activeElement;
+    if (halten || fingerLiegt || (ae && ae.matches('.set-row .num-input, .set-row .rpe-sel'))) satzNachziehen();
+    else render();
+  }, 700);
+}
+/* Wert eines Satzes setzen und nur sein Feld nachführen, ohne Neuaufbau. */
+function satzWertSetzen(knopf, v) {
+  const xi = +knopf.dataset.ex;
+  const s = S.activeWorkout.exercises[xi].sets[+knopf.dataset.set];
+  const feld = knopf.dataset.field;
+  s[feld] = v;
+  const inp = knopf.parentElement.querySelector('.num-input');
+  if (inp) inp.value = feld === 'kg' ? fmtInput(v) : (v != null ? v : '');
+  if (s.done === true) { prNeuBerechnen(xi); satzNachziehen(); }
+  saveSoon();
+}
 const ACTIONS = {
-  'tab': el => { markViewAnim(); tab = el.dataset.tab; trainSub = null; uebSub = null; verlaufSub = null; editDraft = null; tplDraft = null; planAuswahl = null; satzAuswahl = null; closeSheet(); render(); nachOben(); },
-  'sheet-close': () => closeSheet(),
+  'tab': el => {
+    /* Der aktive Tab noch einmal: erst zurück zur Hauptansicht, dort nach oben. */
+    if (tab === el.dataset.tab && !planAuswahl && (ort.t === 0 || (S.activeWorkout && zeigeWorkout && tab === 'start'))) {
+      $('#view').scrollTo({ top: 0, behavior: magBewegung() ? 'smooth' : 'auto' });
+      return;
+    }
+    entwurfSchuetzen(() => {
+      tab = el.dataset.tab;
+      datenSub = null; trainSub = null; uebSub = null; verlaufSub = null;
+      editDraft = null; tplDraft = null; planAuswahl = null; satzAuswahl = null;
+      closeSheet();
+      render();
+    });
+  },
+  'daten-seite': el => { datenSub = el.dataset.seite; render(); },
+  'daten-home': () => { datenSub = null; render(); },
+  'sicherung-oeffnen': () => { tab = 'daten'; datenSub = 'sicherung'; render(); },   // Warnung auf Start, Profil oder Daten
+  'entwurf-verwerfen': () => {
+    const weiter = entwurfWeiter;
+    entwurfWeiter = null;
+    tplDraft = null;
+    editDraft = null;
+    closeSheet();
+    if (weiter) weiter();
+  },
+  'sheet-close': el => { if (el.id === 'sheet-backdrop') sheetZu(); else closeSheet(); },
 
   /* Reha-Modus */
   'reha-schmerz': el => rehaSchmerzSheet(el.dataset.mg, el.dataset.exid || null),
@@ -4329,7 +4723,7 @@ const ACTIONS = {
     rehaEintragen(el.dataset.mg, 'uebung', +el.dataset.wert, el.dataset.exid || null);
     rehaMorgenPushPlanen();   // ab jetzt steht der Check von morgen früh fest
     closeSheet();
-    showToast('Eingetragen — morgen früh kommt der Morgen-Check');
+    showToast('Eingetragen. Morgen früh kommt der Morgen-Check');
     render();
   },
   'reha-morgen': el => rehaMorgenSheet(el.dataset.mg),
@@ -4341,8 +4735,8 @@ const ACTIONS = {
     closeSheet();
     const w = rehaWerte(mg);
     const a = Coach.rehaAmpel(w.schmerz, w.morgenDelta);
-    showToast(a.farbe === 'gruen' ? 'Grün — die Belastung wurde vertragen'
-      : (a.farbe === 'rot' ? 'Rot — der Coach nimmt die Last zurück' : 'Gelb — gleiche Last wiederholen'));
+    showToast(a.farbe === 'gruen' ? 'Grün: Belastung gut vertragen'
+      : (a.farbe === 'rot' ? 'Rot: Der Coach nimmt die Last zurück' : 'Gelb: Gleiche Last wiederholen'));
     render();
   },
   'reha-detail': el => rehaDetailHtml(el.dataset.mg),
@@ -4372,27 +4766,26 @@ const ACTIONS = {
     r.stufeSeit = Date.now();
     save();
     closeSheet();
-    showToast('Stufe ' + r.stufe + ' — ' + Coach.rehaStufe(r.stufe).name);
+    showToast('Stufe ' + r.stufe + ': ' + Coach.rehaStufe(r.stufe).name);
     render();
   },
 
   /* Training / Pläne */
-  'train-home': () => { markViewAnim(); trainSub = null; tplDraft = null; planAuswahl = null; render(); },
-  'plaene': () => { markViewAnim(); trainSub = 'plaene'; tplDraft = null; planAuswahl = null; render(); },
+  'train-home': () => entwurfSchuetzen(() => { trainSub = null; tplDraft = null; planAuswahl = null; render(); }),
+  'plaene': () => { trainSub = 'plaene'; tplDraft = null; planAuswahl = null; render(); },
 
   /* Wochenplan */
-  'wochenplan': () => { markViewAnim(); trainSub = 'wochenplan'; render(); nachOben(); },
+  'wochenplan': () => { trainSub = 'wochenplan'; render(); nachOben(); },
   'wp-tag': el => {
     const tag = el.dataset.tag;
     if (!S.templates.length) { showToast('Lege zuerst einen Plan an'); return; }
-    let liste = '<button class="li-item" style="min-height:50px" data-action="wp-zuweisen" data-tag="' + tag + '">' +
-      '<div class="li-main"><div class="li-title li-title-sm">Ruhetag</div><div class="li-sub">kein Training</div></div></button>';
-    S.templates.forEach(t => {
-      liste += '<button class="li-item" style="min-height:50px" data-action="wp-zuweisen" data-tag="' + tag + '" data-tpl="' + esc(t.id) + '">' +
-        '<div class="li-main"><div class="li-title li-title-sm">' + esc(t.name) + '</div>' +
-        '<div class="li-sub">' + t.exercises.length + ' Übungen · ' + saetzeVon(t) + ' Arbeitssätze</div></div></button>';
-    });
-    openSheet('<div class="sheet-title">' + WP_LABEL[tag] + '</div><div class="sheet-sub">Plan für diesen Tag wählen:</div>' + liste);
+    const jetzt = S.templates.some(t => t.id === S.wochenplan[tag]) ? S.wochenplan[tag] : '';
+    const zeile = (id, name, sub) => '<button class="li-item" data-action="wp-zuweisen" data-tag="' + tag + '"' + (id ? ' data-tpl="' + esc(id) + '"' : '') +
+      (id === jetzt ? ' aria-current="true"' : '') + '><div class="li-main"><div class="li-title li-title-sm">' + esc(name) + '</div><div class="li-sub">' + sub + '</div></div>' +
+      (id === jetzt ? '<span class="li-haken">' + Icons.sym('haken') + '</span>' : '') + '</button>';
+    openSheet('<div class="sheet-title">' + WP_LABEL[tag] + '</div><div class="sheet-sub">Welcher Plan ist an diesem Tag dran?</div>' +
+      zeile('', 'Ruhetag', 'kein Training') +
+      S.templates.map(t => zeile(t.id, t.name, zaehl(t.exercises.length, 'Übung', 'Übungen') + ' · ' + zaehl(saetzeVon(t), 'Arbeitssatz', 'Arbeitssätze'))).join(''));
   },
   'wp-zuweisen': el => {
     if (el.dataset.tpl) S.wochenplan[el.dataset.tag] = el.dataset.tpl;
@@ -4439,13 +4832,13 @@ const ACTIONS = {
     const mit = liste(ex => ex.mg !== mg && Coach.mitMuskeln(ex).indexOf(mg) >= 0);
     const z = Coach.VOLUMEN[mg] || { min: 0, ziel: 10, max: 18 };
     const v = wochenplanVolumen()[mg] || { direkt: 0, indirekt: 0, gezaehlt: 0 };
-    openSheet('<div class="sheet-title">' + esc(mg) + ' — Zusammensetzung</div>' +
+    openSheet('<div class="sheet-title">' + esc(mg) + ': Zusammensetzung</div>' +
       '<div class="sheet-sub">' + v.direkt + ' ' + (v.direkt === 1 ? 'Satz' : 'Sätze') + ' pro Woche. ' +
       'Effizient ' + (z.min > 0 ? z.min + ' bis ' : 'bis ') + z.ziel + ', Obergrenze ' + z.max + '.</div>' +
-      (direkt ? '<div class="card" style="padding:10px 14px">' + direkt + '</div>'
+      (direkt ? '<div class="card card-dicht">' + direkt + '</div>'
         : '<div class="empty"><p>Keine Übungen für diese Muskelgruppe im Wochenplan.</p></div>') +
       (mit ? '<div class="section-title">Arbeitet zusätzlich mit</div>' +
-        '<div class="card" style="padding:10px 14px">' + mit + '</div>' +
+        '<div class="card card-dicht">' + mit + '</div>' +
         '<div class="mini-note">' + v.indirekt + ' ' + (v.indirekt === 1 ? 'Satz' : 'Sätze') + ' aus anderen Übungen. Halb gezählt wären das ' +
         fmtKg(v.indirekt * Coach.INDIREKT_ANTEIL) + ', zusammen ' + fmtKg(v.gezaehlt) + '. ' +
         'Das ist nur eine Anzeige zum Selbst-Justieren: Der Coach rechnet ausschließlich mit den ' + v.direkt + ' direkten Sätzen.</div>' : '') +
@@ -4456,7 +4849,7 @@ const ACTIONS = {
     MGS.forEach(mg => {
       const z = Coach.VOLUMEN[mg];
       tabelle += '<div class="hist-set" style="align-items:flex-start"><span class="hs-main" style="width:96px;flex-shrink:0">' + esc(mg) + '</span>' +
-        '<span class="hs-sub" style="white-space:normal">' + (z.min > 0 ? z.min + '–' + z.ziel + ' effizient' : 'optional') + ', bis ' + z.max + ' solide — ' + esc(z.hinweis) + '</span></div>';
+        '<span class="hs-sub" style="white-space:normal">' + (z.min > 0 ? z.min + '–' + z.ziel + ' effizient' : 'optional') + ', bis ' + z.max + ' solide – ' + escMass(z.hinweis) + '</span></div>';
     });
     openSheet('<div class="sheet-title">So rechnet die Analyse</div>' +
       '<div class="sheet-sub">Gezählt werden die Arbeitssätze aller zugewiesenen Pläne einer Woche, Aufwärmsätze nicht. ' +
@@ -4473,11 +4866,11 @@ const ACTIONS = {
       'Die Bereiche je Muskelgruppe stehen unten.</div>' +
       '<div class="section-title">Mitarbeit aus anderen Übungen</div>' +
       '<div class="card"><div class="li-sub li-sub-wrap">Rudern trainiert den Bizeps mit, Bankdrücken den Trizeps, Kniebeugen das Gesäß. ' +
-      'Der helle Aufsatz am Balken und die Zeile „mit Mitarbeit" zeigen, wo eine Muskelgruppe läge, wenn man jeden dieser Sätze halb mitzählt. ' +
+      'Der helle Aufsatz am Balken und die Zeile „mit Mitarbeit“ zeigen, wo eine Muskelgruppe läge, wenn man jeden dieser Sätze halb mitzählt. ' +
       '<b>Das ist nur eine Anzeige.</b> Der Coach rechnet damit nicht, weder bei den Zusatzsätzen im Training noch beim Coach-Check. ' +
       'Du kannst daran selbst ablesen, ob eine Gruppe in Summe mehr abbekommt, als die direkte Zahl zeigt.</div></div>' +
       '<div class="section-title">Bereiche je Muskelgruppe</div>' +
-      '<div class="card" style="padding:10px 14px">' + tabelle + '</div>' +
+      '<div class="card card-dicht">' + tabelle + '</div>' +
       '<div class="mini-note">Quellen: Pelland et al. 2026 (Meta-Regression, 67 Studien: Wochenvolumen und Zählweise), ' +
       'Remmert et al. 2026 (Sättigung je Einheit: etwa 11 Sätze je Muskelgruppe).</div>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Alles klar</button></div>');
@@ -4495,13 +4888,14 @@ const ACTIONS = {
   'tpl-menu': el => {
     const t = S.templates.find(x => x.id === el.dataset.id);
     if (!t) return;
+    const id = ' data-id="' + esc(t.id) + '"';
     openSheet('<div class="sheet-title">' + esc(t.name) + '</div>' +
-      '<div class="sheet-sub">' + t.exercises.length + ' Übungen · ' + saetzeVon(t) + ' Arbeitssätze</div>' +
-      '<div class="sheet-actions">' +
-      '<button class="btn btn-primary" data-action="tpl-edit" data-id="' + esc(t.id) + '">Bearbeiten</button>' +
-      '<button class="btn" data-action="tpl-single-dup" data-id="' + esc(t.id) + '">Duplizieren</button>' +
-      '<button class="btn" data-action="tpl-single-export" data-id="' + esc(t.id) + '">Exportieren (teilen)</button>' +
-      '<button class="btn btn-danger" data-action="tpl-single-del" data-id="' + esc(t.id) + '">Löschen</button></div>');
+      '<div class="sheet-sub">' + zaehl(t.exercises.length, 'Übung', 'Übungen') + ' · ' + zaehl(saetzeVon(t), 'Arbeitssatz', 'Arbeitssätze') + '</div>' +
+      menueHtml([
+        menueZeile('stift', 'Bearbeiten', 'tpl-edit', id),
+        menueZeile('kopie', 'Duplizieren', 'tpl-single-dup', id),
+        menueZeile('teilen', 'Exportieren', 'tpl-single-export', id)
+      ]) + menueHtml([menueZeile('loeschen', 'Löschen', 'tpl-single-del', id, { gefahr: 1 })]));
   },
   'tpl-single-dup': el => {
     const t = S.templates.find(x => x.id === el.dataset.id);
@@ -4514,7 +4908,7 @@ const ACTIONS = {
     save();
     closeSheet();
     render();
-    showToast('„' + kopie.name + '" angelegt');
+    showToast('„' + kopie.name + '“ angelegt');
   },
   'tpl-single-export': el => {
     closeSheet();
@@ -4523,7 +4917,7 @@ const ACTIONS = {
   'tpl-single-del': el => {
     const t = S.templates.find(x => x.id === el.dataset.id);
     if (!t) return;
-    openSheet('<div class="sheet-title">„' + esc(t.name) + '" löschen?</div>' +
+    openSheet('<div class="sheet-title">„' + esc(t.name) + '“ löschen?</div>' +
       '<div class="sheet-sub">Deine Trainings im Verlauf bleiben erhalten.</div>' +
       '<div class="sheet-actions"><button class="btn btn-danger" data-action="tpl-single-del-confirm" data-id="' + esc(t.id) + '">Löschen</button>' +
       '<button class="btn" data-action="sheet-close">Abbrechen</button></div>');
@@ -4535,11 +4929,11 @@ const ACTIONS = {
     render();
     showToast('Plan gelöscht');
   },
-  'tpl-mehr': () => openSheet('<div class="sheet-title">Pläne</div><div class="sheet-actions">' +
-    '<button class="btn" data-action="plaene-auswahl">Mehrere auswählen (löschen / exportieren / duplizieren)</button>' +
-    '<button class="btn" data-action="tpl-import-open">Pläne importieren…</button>' +
-    (S.workouts.length ? '<button class="btn" data-action="tpl-derive-sheet">Pläne aus dem Verlauf erstellen</button>' : '') +
-    '</div>'),
+  'tpl-mehr': () => openSheet('<div class="sheet-title">Pläne verwalten</div>' + menueHtml([
+    menueZeile('liste', 'Mehrere auswählen', 'plaene-auswahl'),
+    menueZeile('holen', 'Pläne importieren', 'tpl-import-open'),
+    S.workouts.length ? menueZeile('uhr', 'Aus dem Verlauf erstellen', 'tpl-derive-sheet') : ''
+  ])),
   'plaene-auswahl': () => {
     trainSub = 'plaene';
     tplDraft = null;
@@ -4558,8 +4952,8 @@ const ACTIONS = {
     tplDraft.exercises.push({ exId: id, restSec: null, sets: [{ reps: 10 }, { reps: 10 }, { reps: 10 }] });
     render();
   }),
-  'tpl-ex-up': el => { const i = +el.dataset.i; if (i > 0) { const a = tplDraft.exercises; [a[i - 1], a[i]] = [a[i], a[i - 1]]; render(); } },
-  'tpl-ex-down': el => { const i = +el.dataset.i; const a = tplDraft.exercises; if (i < a.length - 1) { [a[i + 1], a[i]] = [a[i], a[i + 1]]; render(); } },
+  'tpl-ex-up': el => { const i = +el.dataset.i; if (i > 0) { const a = tplDraft.exercises; [a[i - 1], a[i]] = [a[i], a[i - 1]]; renderAmKnopf(el, i - 1); } },
+  'tpl-ex-down': el => { const i = +el.dataset.i; const a = tplDraft.exercises; if (i < a.length - 1) { [a[i + 1], a[i]] = [a[i], a[i + 1]]; renderAmKnopf(el, i + 1); } },
   'tpl-ex-del': el => { tplDraft.exercises.splice(+el.dataset.i, 1); render(); },
   'tpl-set-add': el => {
     const it = tplDraft.exercises[+el.dataset.i];
@@ -4567,7 +4961,7 @@ const ACTIONS = {
     const neu = { reps: letzterArbeit ? letzterArbeit.reps : 10 };
     if (letzterArbeit && letzterArbeit.kg != null) neu.kg = letzterArbeit.kg;
     it.sets.push(neu);
-    render();
+    renderAmKnopf(el);
   },
   'tpl-set-del': el => {
     const it = tplDraft.exercises[+el.dataset.i];
@@ -4590,7 +4984,7 @@ const ACTIONS = {
     const top = last ? topSet(workingSets(last.wex)) : null;
     const vorschlag = top && top.kg > 0 ? fmtInput(top.kg) : '';
     openSheet('<div class="sheet-title">Aufwärmsätze berechnen</div>' +
-      '<div class="sheet-sub">für <b>' + esc(ex.name) + '</b> — nur diese Übung. Gib dein heutiges Arbeitsgewicht ein.</div>' +
+      '<div class="sheet-sub">für <b>' + esc(ex.name) + '</b> – nur diese Übung. Gib dein heutiges Arbeitsgewicht ein.</div>' +
       '<div class="form-row"><label>Arbeitsgewicht (kg)</label>' +
       '<input class="input" id="wu-kg" inputmode="decimal" placeholder="z. B. 100" value="' + vorschlag + '" data-ex="' + esc(it.exId) + '"></div>' +
       '<div id="wu-wahl">' + warmupWahlHtml(it.exId, parseNum(vorschlag), wuAnzahl) + '</div>' +
@@ -4610,16 +5004,16 @@ const ACTIONS = {
   'wu-apply': el => {
     const it = tplDraft.exercises[+el.dataset.i];
     const target = parseNum($('#wu-kg').value);
-    if (!(target > 0)) { showToast('Bitte ein Arbeitsgewicht eingeben'); return; }
+    if (!(target > 0)) { fehlt('Bitte ein Arbeitsgewicht eingeben', '#wu-kg'); return; }
     const warm = computeWarmup(target, exById(it.exId), wuAnzahl).map(s => ({ warmup: true, kg: s.kg, reps: s.reps }));
-    if (!warm.length) { showToast('Kein Aufwärmen nötig — Gewicht zu leicht'); return; }
+    if (!warm.length) { showToast('Kein Aufwärmen nötig, das Gewicht ist leicht genug'); return; }
     it.sets = warm.concat(it.sets.filter(s => !s.warmup)); // vorhandene Aufwärmsätze ersetzen
     closeSheet();
     render();
-    showToast(warm.length + ' Aufwärmsätze eingefügt');
+    showToast(zaehl(warm.length, 'Aufwärmsatz', 'Aufwärmsätze') + ' eingefügt');
   },
   'tpl-save': () => {
-    if (!tplDraft.name.trim()) { showToast('Bitte einen Namen eingeben'); return; }
+    if (!tplDraft.name.trim()) { fehlt('Bitte einen Namen eingeben', '[data-tinput="name"]'); return; }
     if (!tplDraft.exercises.length) { showToast('Bitte mindestens eine Übung hinzufügen'); return; }
     tplDraft.name = tplDraft.name.trim();
     if (tplDraft.id) {
@@ -4636,7 +5030,7 @@ const ACTIONS = {
     render();
     showToast('Plan gespeichert');
   },
-  'tpl-del': () => openSheet('<div class="sheet-title">Plan löschen?</div><div class="sheet-sub">„' + esc(tplDraft.name) + '" wird entfernt. Deine Trainings im Verlauf bleiben erhalten.</div>' +
+  'tpl-del': () => openSheet('<div class="sheet-title">Plan löschen?</div><div class="sheet-sub">„' + esc(tplDraft.name) + '“ wird entfernt. Deine Trainings im Verlauf bleiben erhalten.</div>' +
     '<div class="sheet-actions"><button class="btn btn-danger" data-action="tpl-del-confirm">Löschen</button>' +
     '<button class="btn" data-action="sheet-close">Abbrechen</button></div>'),
   'tpl-del-confirm': () => {
@@ -4653,10 +5047,12 @@ const ACTIONS = {
   'wo-menu': () => {
     const aw = S.activeWorkout;
     if (!aw) return;
-    openSheet('<div class="sheet-title">' + esc(aw.name) + '</div><div class="sheet-actions">' +
-      '<button class="btn" data-action="wo-add-ex">+ Übung hinzufügen</button>' +
-      (aw.exercises.length > 1 ? '<button class="btn" data-action="wo-ex-order">Reihenfolge ändern…</button>' : '') +
-      '<button class="btn btn-danger" data-action="wo-discard">Training verwerfen</button></div>');
+    openSheet('<div class="sheet-title">' + esc(aw.name) + '</div>' +
+      '<div class="sheet-sub">' + abgehakteSaetze(aw) + ' · ' + fmtDauer((Date.now() - aw.startedAt) / 1000) + '</div>' + menueHtml([
+      menueZeile('plus', 'Übung hinzufügen', 'wo-add-ex'),
+      aw.exercises.length > 1 ? menueZeile('ordnen', 'Reihenfolge ändern', 'wo-ex-order') : '',
+      menueZeile('notiz', 'Notiz zum Training', 'wo-note')
+    ]) + menueHtml([menueZeile('loeschen', 'Training verwerfen', 'wo-discard', '', { gefahr: 1 })]));
   },
   'wo-add-ex': () => {
     openExercisePicker(id => {
@@ -4668,7 +5064,7 @@ const ACTIONS = {
   'wo-note': () => {
     const aw = S.activeWorkout;
     openSheet('<div class="sheet-title">Notiz</div>' +
-      '<textarea class="input" id="wo-note-text" placeholder="z. B. wenig geschlafen, neues Gym…">' + esc(aw.notiz || '') + '</textarea>' +
+      '<textarea class="input" id="wo-note-text" placeholder="z. B. wenig geschlafen, neues Gym">' + esc(aw.notiz || '') + '</textarea>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="wo-note-save">Speichern</button></div>');
   },
   'wo-note-save': () => {
@@ -4695,9 +5091,9 @@ const ACTIONS = {
       return;
     }
     openSheet('<div class="sheet-title">Training beenden?</div>' +
-      '<div class="sheet-sub">' + nArbeit + ' Arbeitssätze · ' + fmtVol(vol) + ' Volumen · ' + fmtDauer((Date.now() - aw.startedAt) / 1000) +
-      (nOffen ? '<br>' + nOffen + ' nicht abgehakte Sätze werden verworfen.' : '') + '</div>' +
-      '<div class="sheet-actions"><button class="btn btn-green" data-action="wo-finish-confirm">Speichern & beenden</button>' +
+      '<div class="sheet-sub">' + nArbeit + (nArbeit === 1 ? ' Arbeitssatz · ' : ' Arbeitssätze · ') + fmtVol(vol) + ' Volumen · ' + fmtDauer((Date.now() - aw.startedAt) / 1000) +
+      (nOffen ? '<br>' + (nOffen === 1 ? '1 nicht abgehakter Satz wird' : nOffen + ' nicht abgehakte Sätze werden') + ' verworfen.' : '') + '</div>' +
+      '<div class="sheet-actions"><button class="btn btn-green" data-action="wo-finish-confirm">Speichern und beenden</button>' +
       '<button class="btn" data-action="sheet-close">Weiter trainieren</button></div>');
   },
   'wo-finish-confirm': () => finishWorkout(),
@@ -4737,22 +5133,21 @@ const ACTIONS = {
       s.restZiel = merk;
       return v;
     })();
+    const dxs = ' data-ex="' + xi + '" data-set="' + si + '"';
     openSheet('<div class="sheet-title">' + esc(exById(wex.exId).name) + '</div>' +
-      '<div class="sheet-sub">Satz ' + (si + 1) + (s.warmup ? ' (Aufwärmsatz)' : '') + '</div>' +
+      '<div class="sheet-sub">' + satzName(wex, si) + '</div>' +
       '<div class="sheet-row-rest"><span>Pause danach</span>' +
       '<input class="num-input" inputmode="numeric" autocomplete="off" placeholder="' +
       (autoSec == null ? 'kein Timer' : 'auto (' + fmtMinSek(autoSec) + ')') + '" value="' +
       (s.restZiel != null ? s.restZiel : '') + '" data-setrest data-ex="' + xi + '" data-set="' + si + '" aria-label="Pause nach diesem Satz in Sekunden"><span>s</span></div>' +
       '<div class="mini-note">Leer = ' + (autoSec == null
         ? 'kein Timer (Rampensatz mitten im Aufwärmen).'
-        : fmtMinSek(autoSec) + ' min aus ' + (s.warmup ? 'der Übung — letzter Aufwärmsatz vor dem ersten Arbeitssatz.' : 'Plan bzw. Coach.')) +
-      ' Dauerhaft änderst du das in der Vorlage.</div>' +
-      '<div class="sheet-actions">' +
-      '<button class="btn" data-action="set-warmup" data-ex="' + xi + '" data-set="' + si + '">' +
-      (s.warmup ? 'Als Arbeitssatz markieren' : 'Als Aufwärmsatz markieren') + '</button>' +
-      '<button class="btn btn-danger" data-action="set-entfernen" data-ex="' + xi + '" data-set="' + si + '">Satz entfernen</button>' +
-      (wex.sets.length > 1 ? '<button class="btn" data-action="satz-select-mode" data-ex="' + xi + '">Mehrere Sätze auswählen…</button>' : '') +
-      '<button class="btn" data-action="sheet-close">Abbrechen</button></div>');
+        : fmtMinSek(autoSec) + '\u00a0min aus ' + (s.warmup ? 'der Übung – letzter Aufwärmsatz vor dem ersten Arbeitssatz.' : 'Plan bzw. Coach.')) +
+      ' Dauerhaft änderst du das im Plan.</div>' +
+      menueHtml([
+        menueZeile('waerme', s.warmup ? 'Als Arbeitssatz markieren' : 'Als Aufwärmsatz markieren', 'set-warmup', dxs),
+        wex.sets.length > 1 ? menueZeile('liste', 'Mehrere Sätze auswählen', 'satz-select-mode', ' data-ex="' + xi + '"') : ''
+      ]) + menueHtml([menueZeile('loeschen', 'Satz entfernen', 'set-entfernen', dxs, { gefahr: 1 })]));
   },
   'set-warmup': el => {
     const aw = S.activeWorkout;
@@ -4806,7 +5201,7 @@ const ACTIONS = {
     const fertig = idx.filter(i => wex.sets[i] && wex.sets[i].done === true).length;
     if (fertig) {
       openSheet('<div class="sheet-title">' + idx.length + ' ' + (idx.length === 1 ? 'Satz' : 'Sätze') + ' entfernen?</div>' +
-        '<div class="sheet-sub">' + fertig + ' davon ' + (fertig === 1 ? 'ist' : 'sind') + ' bereits abgehakt — ' +
+        '<div class="sheet-sub">' + fertig + ' davon ' + (fertig === 1 ? 'ist' : 'sind') + ' bereits abgehakt – ' +
         (fertig === 1 ? 'dieser Wert geht' : 'diese Werte gehen') + ' verloren.</div>' +
         '<div class="sheet-actions"><button class="btn btn-danger" data-action="satz-select-del-confirm" data-ex="' + xi + '">Entfernen</button>' +
         '<button class="btn" data-action="sheet-close">Abbrechen</button></div>');
@@ -4828,16 +5223,12 @@ const ACTIONS = {
     if (!aw) return;
     const wexStep = aw.exercises[+el.dataset.ex];
     const s = wexStep.sets[+el.dataset.set];
-    if (s.done === true) return;
     const feld = el.dataset.field;
     const inc = feld === 'kg' ? kgSchritt(wexStep.exId) : 1;
     let v = (s[feld] != null ? s[feld] : 0) + inc * (+el.dataset.dir);
     if (v < 0) v = 0;
     if (feld === 'reps') v = Math.round(v);
-    s[feld] = v;
-    const inp = el.parentElement.querySelector('input');
-    if (inp) inp.value = feld === 'kg' ? fmtInput(v) : v;
-    saveSoon();
+    satzWertSetzen(el, v);
   },
   /* Neele-Modus: Antwort auf „Geht hier ein Schritt von 1 kg?". Sie hängt an der
      Übung, nicht am Training — beim nächsten Mal wird nicht wieder gefragt. */
@@ -4863,11 +5254,11 @@ const ACTIONS = {
     const vorher = wex.sets.filter(x => !x.warmup).length;
     vorschlagAufSaetze(wex.sets, prog.kg, prog.reps, prog.plan);
     save();
-    closeSheet();   // greift nur, wenn der Weg über „Warum?" ging
+    closeSheet();   // greift nur, wenn der Weg über „Warum?“ ging
     render();
     const nachher = wex.sets.filter(x => !x.warmup).length;
     showToast(prog.plan
-      ? (nachher > vorher ? nachher + ' Sätze übernommen (+' + (nachher - vorher) + ')' : prog.plan.length + ' Sätze übernommen')
+      ? (nachher > vorher ? nachher + ' Sätze übernommen (+' + (nachher - vorher) + ')' : zaehl(prog.plan.length, 'Satz', 'Sätze') + ' übernommen')
       : 'Vorschlag übernommen');
   },
   'prog-warum': el => {
@@ -4881,7 +5272,7 @@ const ACTIONS = {
     const schritte = (prog.hinweis && prog.hinweis.length)
       ? '<div class="section-title">So setzt du das um</div><div class="card coach-schritte">' +
         prog.hinweis.map(z => '<div class="coach-schritt"><span class="coach-was">' + esc(z[0]) +
-          '</span><span class="coach-wie">' + esc(z[1]) + '</span></div>').join('') + '</div>'
+          '</span><span class="coach-wie">' + escMass(z[1]) + '</span></div>').join('') + '</div>'
       : '';
     /* Läuft der Reha-Modus, gehört die Ampel über die Empfehlung: Sie ist der
        Grund, warum der Vorschlag so aussieht, wie er aussieht. */
@@ -4891,56 +5282,55 @@ const ACTIONS = {
       const a = Coach.rehaAmpel(w.schmerz, w.morgenDelta);
       const tut = Coach.rehaTutWoche(rehaTutWocheSek(ex.mg));
       rehaKopf = '<div class="card reha-karte"><div class="reha-kopf"><span class="reha-ampel ' + a.farbe + '"></span>' +
-        '<div><div class="li-title li-title-sm">Reha · Stufe ' + prog.reha.stufe + ' — ' + esc(prog.reha.stufeName) + '</div>' +
-        '<div class="li-sub li-sub-wrap">' + esc(a.text) + '</div></div></div>' +
-        '<div class="mini-note">' + esc(a.grund) + '</div>' +
-        '<div class="mini-note">Sehnen-Belastungszeit diese Woche: <b>' + esc(tut.text) + '</b> — ' + esc(tut.grund) + '</div></div>';
+        '<div><div class="li-title li-title-sm">Reha · Stufe ' + prog.reha.stufe + ': ' + esc(prog.reha.stufeName) + '</div>' +
+        '<div class="li-sub li-sub-wrap">' + escMass(a.text) + '</div></div></div>' +
+        '<div class="mini-note">' + escMass(a.grund) + '</div>' +
+        '<div class="mini-note">Sehnen-Belastungszeit diese Woche: <b>' + esc(tut.text) + '</b> – ' + escMass(tut.grund) + '</div></div>';
     }
     /* Der Satzplan als Tabelle — das ist die Antwort auf „was mache ich jetzt".
        Sie steht ganz oben, noch vor der Umsetzung und lange vor der Herleitung. */
     const satzTabelle = (prog.plan && prog.plan.length)
-      ? '<div class="section-title">Deine Sätze heute</div><div class="card" style="padding:10px 14px">' +
+      ? '<div class="section-title">Deine Sätze heute</div><div class="card card-dicht">' +
         prog.plan.map((pp, i) =>
           '<div class="hist-set"><span class="hs-n">' + (i + 1) + '</span>' +
           '<span class="hs-main">' + fmtKg(pp.kg) + ' kg × ' + pp.reps + ' Wdh.</span></div>').join('') +
         '<div class="hist-set hist-set-sum"><span class="hs-n">Σ</span><span class="hs-main">' +
         prog.plan.reduce((a, pp) => a + pp.reps, 0) + ' Wiederholungen · ' +
         fmtKg(Math.round(prog.plan.reduce((a, pp) => a + (pp.kg || 0) * pp.reps, 0))) + ' kg Volumen</span></div></div>' +
-        (prog.satzPlus ? '<div class="mini-note">Ein Satz mehr als zuletzt — siehe „Sätze" unten.</div>' : '') +
-        (prog.satzMinus ? '<div class="mini-note">Ein Satz weniger als im Plan — siehe „Sätze" unten. Antippen des Vorschlags streicht nichts; den letzten Satz lässt du einfach offen oder entfernst ihn.</div>' : '')
+        (prog.satzPlus ? '<div class="mini-note">Ein Satz mehr als zuletzt – siehe „Sätze“ unten.</div>' : '') +
+        (prog.satzMinus ? '<div class="mini-note">Ein Satz weniger als im Plan – siehe „Sätze“ unten. Antippen des Vorschlags streicht nichts; den letzten Satz lässt du einfach offen oder entfernst ihn.</div>' : '')
       : '';
     /* Läuft ein Periodisierungsblock, gehört der Blockplan über alles andere:
        Er ist der Grund, warum die Zahlen so aussehen, wie sie aussehen. */
     let periodKopf = '';
     if (prog.periode) {
       const pe = prog.periode;
-      periodKopf = '<div class="card" style="padding:10px 14px">' +
-        '<div class="li-title li-title-sm">Block ' + pe.block + ' · Woche ' + pe.woche + ' von ' + pe.wochen + ' — ' + esc(pe.name) + '</div>' +
+      periodKopf = '<div class="card card-dicht">' +
+        '<div class="li-title li-title-sm">Block ' + pe.block + ' · Woche ' + pe.woche + ' von ' + pe.wochen + ' – ' + esc(pe.name) + '</div>' +
         pe.plan.map(w => '<div class="hist-set' + (w.woche === pe.woche ? ' hist-set-sum' : '') + '">' +
           '<span class="hs-n">W' + w.woche + '</span>' +
           '<span class="hs-main hs-main-flex">' + esc(w.name) + '</span>' +
           '<span class="hs-sub">' + fmtKg(w.kg) + ' kg · ' + w.saetze + '×' + w.reps + ' · RPE ' +
           (w.rpeVon === w.rpeBis ? fmtKg(w.rpeVon) : fmtKg(w.rpeVon) + '–' + fmtKg(w.rpeBis)) +
           ' · ' + fmtMinSek(w.pause) + '</span></div>').join('') +
-        (pe.gehalten ? '<div class="mini-note">Diese Woche wird nicht gesteigert — die Vorwoche stand nicht vollständig.</div>' : '') +
+        (pe.gehalten ? '<div class="mini-note">Diese Woche wird nicht gesteigert – die Vorwoche stand nicht vollständig.</div>' : '') +
         '</div>';
     }
     openSheet('<div class="sheet-title">Coach-Empfehlung</div>' +
       '<div class="sheet-sub"><b>' + esc(ex.name) + '</b> · ' + esc(k.label) + '</div>' +
       rehaKopf +
       periodKopf +
-      '<div class="info-box"><b>' + esc(prog.text) + '</b>' +
-      (prog.planText ? '<br>' + esc(prog.planText) : '') + '</div>' +
+      '<div class="info-box"><b>' + escFest(prog.text) + '</b>' +
+      (prog.planText ? '<br>' + escFest(prog.planText) : '') + '</div>' +
       satzTabelle +
       schritte +
-      (prog.grund ? '<div class="section-title">Warum</div><div class="info-box">' + esc(prog.grund) + '</div>' : '') +
-      '<div class="info-box">Satzpause: <b>' + fmtMinSek(restTarget(wex.exId, wex.restSec)) + ' min</b><br>' +
+      (prog.grund ? '<div class="section-title">Warum</div><div class="info-box">' + escMass(prog.grund) + '</div>' : '') +
+      '<div class="info-box">Satzpause: <b>' + fmtMinSek(restTarget(wex.exId, wex.restSec)) + '\u00a0min</b><br>' +
       ((wex.restSec || (S.exerciseSettings[wex.exId] && S.exerciseSettings[wex.exId].restSec))
         ? 'Von dir festgelegt (Plan- bzw. Übungs-Einstellung).'
-        : (S.settings.coach !== false ? esc(Coach.pauseInfo(ex, pauseDelta()).grund) : 'Pauschalwert aus den Einstellungen (Klassik-Modus).')) + '</div>' +
-      '<div class="mini-note">' + esc(Coach.QUELLEN) + '</div>' +
-      (prog.reha ? '<div class="mini-note">' + esc(Coach.REHA_QUELLEN) + '</div>' : '') +
-      (prog.periode ? '<div class="mini-note">' + esc(Coach.PERIOD_QUELLEN) + '</div>' : '') +
+        : periodWoche(wex.exId) ? 'Vorgabe dieser Periodisierungswoche.'
+        : (S.settings.coach !== false ? escMass(Coach.pauseInfo(ex, pauseDelta()).grund) : 'Pauschalwert aus den Einstellungen (Klassik-Modus).')) + '</div>' +
+      quellenHtml([Coach.QUELLEN, prog.reha && Coach.REHA_QUELLEN, prog.periode && Coach.PERIOD_QUELLEN].filter(Boolean).join(' · ')) +
       '<div class="sheet-actions">' +
       '<button class="btn btn-primary" data-action="prog-apply" data-ex="' + xi + '">Sätze übernehmen</button>' +
       '<button class="btn" data-action="sheet-close">Alles klar</button></div>');
@@ -4950,7 +5340,7 @@ const ACTIONS = {
     const letzter = wex.sets[wex.sets.length - 1];
     wex.sets.push({ kg: letzter ? letzter.kg : null, reps: letzter ? letzter.reps : null, rpe: null, warmup: false, done: false, doneAt: null, restSec: null });
     save();
-    render();
+    renderAmKnopf(el);
   },
   /* Schnellweg: nimmt den letzten noch offenen Satz weg. Wer einen bestimmten
      Satz mittendrin loswerden will, geht über „Auswählen…" bzw. die Satz-Zahl. */
@@ -4963,19 +5353,19 @@ const ACTIONS = {
         satzEntfernen(xi, [i]);
         satzAuswahl = null;
         save();
-        render();
+        renderAmKnopf(el);
         return;
       }
     }
     showToast('Alle Sätze sind bereits abgehakt');
   },
-  'wo-minimieren': () => { zeigeWorkout = false; render(); nachOben(); },
-  'wo-zurueck': () => { tab = 'start'; zeigeWorkout = true; trainSub = null; closeSheet(); render(); nachOben(); },
+  'wo-minimieren': () => { zeigeWorkout = false; render(); },
+  'wo-zurueck': () => entwurfSchuetzen(() => { tplDraft = null; editDraft = null; tab = 'start'; zeigeWorkout = true; trainSub = null; closeSheet(); render(); }),
   'wo-ex-notiz': el => {
     const wex = S.activeWorkout.exercises[+el.dataset.ex];
-    openSheet('<div class="sheet-title">Notiz — ' + esc(exById(wex.exId).name) + '</div>' +
+    openSheet('<div class="sheet-title">Notiz: ' + esc(exById(wex.exId).name) + '</div>' +
       '<div class="sheet-sub">Gilt für diese Übung in diesem Training und wird im Verlauf gespeichert.</div>' +
-      '<textarea class="input" id="wo-exnotiz-text" placeholder="z. B. Sitz auf Stufe 4, Schulter leicht gezwickt …">' + esc(wex.notiz || '') + '</textarea>' +
+      '<textarea class="input" id="wo-exnotiz-text" placeholder="z. B. Sitz auf Stufe 4, Schulter zwickt">' + esc(wex.notiz || '') + '</textarea>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="wo-ex-notiz-save" data-ex="' + el.dataset.ex + '">Speichern</button></div>');
   },
   'wo-ex-notiz-save': el => {
@@ -4995,18 +5385,18 @@ const ACTIONS = {
     if (!wex) return;
     const ex = exById(wex.exId);
     const fertig = wex.sets.filter(s => s.done === true).length;
+    const dx = ' data-ex="' + xi + '"';
     openSheet('<div class="sheet-title">' + esc(ex.name) + '</div>' +
       '<div class="sheet-sub">' + wex.sets.length + ' ' + (wex.sets.length === 1 ? 'Satz' : 'Sätze') + ' · ' + fertig + ' abgehakt</div>' +
-      '<div class="sheet-actions">' +
-      '<button class="btn btn-primary" data-action="wo-ex-replace" data-ex="' + xi + '">Übung ersetzen…</button>' +
-      '<button class="btn" data-action="wo-ex-umbenennen" data-ex="' + xi + '">Umbenennen…</button>' +
-      '<button class="btn" data-action="wo-ex-notiz" data-ex="' + xi + '">Notiz</button>' +
-      '<button class="btn" data-action="wo-warmup" data-ex="' + xi + '">Aufwärmen berechnen</button>' +
-      '<button class="btn" data-action="wo-ex-pause" data-ex="' + xi + '">Pausenziel: ' +
-        fmtMinSek(restTarget(wex.exId, wex.restSec)) + ' min…</button>' +
-      (aw.exercises.length > 1 ? '<button class="btn" data-action="wo-ex-order">Reihenfolge ändern…</button>' : '') +
-      '<button class="btn btn-danger" data-action="wo-ex-remove" data-ex="' + xi + '">Übung entfernen</button>' +
-      '</div>');
+      menueHtml([
+        menueZeile('pause', 'Pausenziel', 'wo-ex-pause', dx, { wert: fmtMinSek(restTarget(wex.exId, wex.restSec)) + '\u00a0min' }),
+        menueZeile('waerme', 'Aufwärmsätze berechnen', 'wo-warmup', dx),
+        menueZeile('notiz', 'Notiz', 'wo-ex-notiz', dx)
+      ]) + menueHtml([
+        menueZeile('tausch', 'Übung ersetzen', 'wo-ex-replace', dx),
+        aw.exercises.length > 1 ? menueZeile('ordnen', 'Reihenfolge ändern', 'wo-ex-order') : '',
+        menueZeile('stift', 'Umbenennen', 'wo-ex-umbenennen', dx)
+      ]) + menueHtml([menueZeile('loeschen', 'Übung entfernen', 'wo-ex-remove', dx, { gefahr: 1 })]));
   },
   /* Umbenennen im Training heißt: ab jetzt als EIGENE Übung weiterführen.
      Die Karte bleibt, wie sie ist — Sätze, Gewichte, Haken —, nur gehört sie
@@ -5024,12 +5414,12 @@ const ACTIONS = {
     const ex = exById(wex.exId);
     openSheet('<div class="sheet-title">Umbenennen</div>' +
       '<div class="sheet-sub">Der neue Name wird als <b>eigene Übung</b> gespeichert und läuft ab jetzt getrennt: eigener Verlauf, eigene Rekorde, eigene Coach-Bewertung. ' +
-      '„' + esc(ex.name) + '" behält ihren bisherigen Verlauf.</div>' +
+      '„' + esc(ex.name) + '“ behält ihren bisherigen Verlauf.</div>' +
       '<div class="form-row"><label>Name</label><input class="input" id="wo-umb-name" value="' + esc(ex.name) + '" autocomplete="off"></div>' +
       '<div class="form-row"><label>Muskelgruppe</label><select class="input" id="wo-umb-mg">' +
         MGS.map(m => '<option' + (m === ex.mg ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
-      '<div class="mini-note">Gerät und Grundübungs-Einstellung werden übernommen. Gibt es schon eine Übung mit diesem Namen, wird sie verwendet statt einer Dublette. ' +
-      'Dein Plan bleibt unverändert — beim Beenden des Trainings fragt Kraftlog wie gewohnt, ob er angepasst werden soll.</div>' +
+      '<div class="mini-note">Gerät und Grundübungs-Einstellung werden übernommen. Gibt es schon eine Übung mit diesem Namen, wird die genommen. ' +
+      'Dein Plan bleibt unverändert. Am Ende des Trainings fragt Kraftlog wie gewohnt, ob er angepasst werden soll.</div>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="wo-ex-umbenennen-save" data-ex="' + xi + '">Als eigene Übung speichern</button></div>');
   },
   'wo-ex-umbenennen-save': el => {
@@ -5040,11 +5430,11 @@ const ACTIONS = {
     if (!wex) return;
     const alt = exById(wex.exId);
     const name = $('#wo-umb-name').value.trim().replace(/\s+/g, ' ');
-    if (!name) { showToast('Bitte einen Namen eingeben'); return; }
-    if (name.toLowerCase() === alt.name.toLowerCase()) { showToast('Der Name ist unverändert'); return; }
+    if (!name) { fehlt('Bitte einen Namen eingeben', '#wo-umb-name'); return; }
+    if (name.toLowerCase() === alt.name.toLowerCase()) { fehlt('Der Name ist unverändert', '#wo-umb-name'); return; }
     let ziel = allExercises().find(e => e.name.trim().toLowerCase() === name.toLowerCase());
     if (ziel && aw.exercises.some((w, i) => i !== xi && w.exId === ziel.id)) {
-      showToast('„' + ziel.name + '" ist schon in diesem Training');
+      showToast('„' + ziel.name + '“ ist schon in diesem Training');
       return;
     }
     const neu = !ziel;
@@ -5074,7 +5464,7 @@ const ACTIONS = {
     save();
     closeSheet();
     render();
-    showToast(neu ? 'Als eigene Übung gespeichert' : 'Weiter als „' + ziel.name + '"');
+    showToast(neu ? 'Als eigene Übung gespeichert' : 'Weiter als „' + ziel.name + '“');
   },
   /* Übung mitten im Training tauschen (Gerät besetzt, Schulter zwickt, …).
      Bereits abgehakte Sätze bleiben bei der alten Übung — so wurden sie ausgeführt.
@@ -5125,7 +5515,7 @@ const ACTIONS = {
     const wex = aw.exercises[xi];
     if (!wex) return;
     if (wex.sets.some(s => s.done === true)) {
-      showToast('Abgehakte Sätze — erst die Haken lösen');
+      showToast('Erst die Haken lösen, dann entfernen');
       return;
     }
     aw.exercises.splice(xi, 1);
@@ -5163,7 +5553,7 @@ const ACTIONS = {
     const top = last ? topSet(workingSets(last.wex)) : null;
     const vorschlag = ersterArbeit ? fmtInput(ersterArbeit.kg) : (top && top.kg > 0 ? fmtInput(top.kg) : '');
     openSheet('<div class="sheet-title">Aufwärmsätze berechnen</div>' +
-      '<div class="sheet-sub">für <b>' + esc(ex.name) + '</b> — die Aufwärmsätze werden vor deine Arbeitssätze eingefügt.</div>' +
+      '<div class="sheet-sub">für <b>' + esc(ex.name) + '</b> – die Aufwärmsätze werden vor deine Arbeitssätze eingefügt.</div>' +
       '<div class="form-row"><label>Arbeitsgewicht (kg)</label>' +
       '<input class="input" id="wu-kg" inputmode="decimal" placeholder="z. B. 100" value="' + vorschlag + '" data-ex="' + esc(wex.exId) + '"></div>' +
       '<div id="wu-wahl">' + warmupWahlHtml(wex.exId, parseNum(vorschlag), wuAnzahl) + '</div>' +
@@ -5176,9 +5566,9 @@ const ACTIONS = {
     const xi = +el.dataset.ex;
     const wex = aw.exercises[xi];
     const target = parseNum($('#wu-kg').value);
-    if (!(target > 0)) { showToast('Bitte ein Arbeitsgewicht eingeben'); return; }
+    if (!(target > 0)) { fehlt('Bitte ein Arbeitsgewicht eingeben', '#wu-kg'); return; }
     const warm = computeWarmup(target, exById(wex.exId), wuAnzahl);
-    if (!warm.length) { showToast('Kein Aufwärmen nötig — Gewicht zu leicht'); return; }
+    if (!warm.length) { showToast('Kein Aufwärmen nötig, das Gewicht ist leicht genug'); return; }
     /* Pausen-Zeiger über Objekt-Identität retten, dann nicht abgehakte Warmups ersetzen */
     const restSet = (aw.rest && aw.rest.exIdx === xi) ? wex.sets[aw.rest.setIdx] : null;
     wex.sets = wex.sets.filter(s => s.done === true || !s.warmup);
@@ -5192,7 +5582,7 @@ const ACTIONS = {
     save();
     closeSheet();
     render();
-    showToast(neu.length + ' Aufwärmsätze eingefügt');
+    showToast(zaehl(neu.length, 'Aufwärmsatz', 'Aufwärmsätze') + ' eingefügt');
   },
   /* Pausenziel je Übung — mitten im Training erreichbar, nicht nur über den
      Umweg Übungen-Tab. Zwei Reichweiten, weil beides vorkommt: „heute ist die
@@ -5207,12 +5597,14 @@ const ACTIONS = {
     const jetzt = restTarget(wex.exId, wex.restSec);
     const eigen = (S.exerciseSettings[wex.exId] || {}).restSec;
     const pw = periodWoche(wex.exId);
+    const auto = fmtMinSek(pauseStandard(wex.exId)) + '\u00a0min';
+    const grund = S.settings.coach !== false ? Coach.pauseInfo(ex, pauseDelta()).grund : 'Pauschalwert aus den Einstellungen.';
     openSheet('<div class="sheet-title">Pausenziel</div>' +
-      '<div class="sheet-sub">für <b>' + esc(ex.name) + '</b> · aktuell ' + fmtMinSek(jetzt) + ' min</div>' +
+      '<div class="sheet-sub">für <b>' + esc(ex.name) + '</b> · aktuell ' + fmtMinSek(jetzt) + '\u00a0min</div>' +
       radHtml() +
-      '<div class="mini-note">Automatisch wären es ' + fmtMinSek(pauseStandard(wex.exId)) + ' min — ' +
-      (pw ? 'in dieser Periodisierungswoche ' + fmtMinSek(pw.pause) + ' min. ' : '') +
-      (S.settings.coach !== false ? esc(Coach.pauseInfo(ex, pauseDelta()).grund) : 'Pauschalwert aus den Einstellungen.') + '</div>' +
+      '<div class="mini-note">Automatisch wären es ' + (pw
+        ? 'in dieser Periodisierungswoche ' + fmtMinSek(pw.pause) + '\u00a0min, sonst ' + auto + '.'
+        : (/^\d/.test(grund) ? '' : auto + ' – ') + escMass(grund)) + '</div>' +
       '<div class="sheet-actions">' +
       '<button class="btn btn-primary" data-action="wo-ex-pause-set" data-ex="' + xi + '" data-dauer="immer">' +
       'Immer für diese Übung <span class="rad-wert" id="rad-wert">' + fmtMinSek(jetzt) + '</span></button>' +
@@ -5239,10 +5631,10 @@ const ACTIONS = {
         const o = S.exerciseSettings[wex.exId] || (S.exerciseSettings[wex.exId] = {});
         o.restSec = sec;
         wex.restSec = null;   // sonst überdeckt eine alte Tagesvorgabe die neue Dauervorgabe
-        showToast('Pausenziel ' + fmtMinSek(sec) + ' min gemerkt');
+        showToast('Pausenziel ' + fmtMinSek(sec) + '\u00a0min gemerkt');
       } else {
         wex.restSec = sec;
-        showToast('Heute ' + fmtMinSek(sec) + ' min');
+        showToast('Heute ' + fmtMinSek(sec) + '\u00a0min');
       }
     }
     save();
@@ -5259,7 +5651,7 @@ const ACTIONS = {
     const jetzt = aw.rest.targetSec;
     openSheet('<div class="sheet-title">Pausenziel ändern</div>' +
       '<div class="sheet-sub">' + (name ? 'Laufende Pause nach <b>' + esc(name) + '</b>' : 'Laufende freie Pause') +
-      ' · Ziel ' + fmtMinSek(jetzt) + ' min</div>' +
+      ', Ziel\u00a0' + fmtMinSek(jetzt) + '\u00a0min</div>' +
       radHtml() +
       '<div class="sheet-actions">' +
       '<button class="btn btn-primary" data-action="rest-ziel-set" data-dauer="jetzt">' +
@@ -5283,10 +5675,10 @@ const ACTIONS = {
         const o = S.exerciseSettings[wex.exId] || (S.exerciseSettings[wex.exId] = {});
         o.restSec = sec;
         wex.restSec = null;
-        showToast('Pausenziel ' + fmtMinSek(sec) + ' min gemerkt');
+        showToast('Pausenziel ' + fmtMinSek(sec) + '\u00a0min gemerkt');
       }
     } else {
-      showToast('Ziel ' + fmtMinSek(sec) + ' min');
+      showToast('Ziel ' + fmtMinSek(sec) + '\u00a0min');
     }
     save();
     closeSheet();
@@ -5335,7 +5727,7 @@ const ACTIONS = {
   'rest-frei': () => {
     const letzte = Math.max(RAD_SEK_SCHRITT, S.settings.letztePauseFrei || 150);
     openSheet('<div class="sheet-title">Pause starten</div>' +
-      '<div class="sheet-sub">Läuft unabhängig von den Sätzen — fürs Dehnen, Trinken oder eine Extrapause.</div>' +
+      '<div class="sheet-sub">Läuft unabhängig von den Sätzen – fürs Dehnen, Trinken oder eine Extrapause.</div>' +
       radHtml() +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="rest-frei-start">' +
       'Pause starten <span class="rad-wert" id="rad-wert">' + fmtMinSek(letzte) + '</span></button>' +
@@ -5364,19 +5756,19 @@ const ACTIONS = {
   },
 
   /* Verlauf */
-  'verlauf-home': () => { markViewAnim(); verlaufSub = null; editDraft = null; render(); },
-  'wo-open': el => { markViewAnim(); verlaufSub = { id: el.dataset.id }; render(); nachOben(); },
+  'verlauf-home': () => { verlaufSub = null; editDraft = null; render(); },
+  'wo-open': el => { verlaufSub = { id: el.dataset.id }; render(); nachOben(); },
   'wo-edit': () => {
     const w = S.workouts.find(x => x.id === verlaufSub.id);
     if (!w) return;
     editDraft = JSON.parse(JSON.stringify(w));
     render();
   },
-  'wo-edit-cancel': () => { editDraft = null; render(); },
+  'wo-edit-cancel': () => entwurfSchuetzen(() => { editDraft = null; render(); }),
   'wo-edit-save': () => saveWorkoutEdit(),
   'wo-delete': () => {
     const w = S.workouts.find(x => x.id === verlaufSub.id);
-    openSheet('<div class="sheet-title">Training löschen?</div><div class="sheet-sub">„' + esc(w.name) + '" vom ' + fmtDatumLang(w.startedAt) + ' wird endgültig entfernt.</div>' +
+    openSheet('<div class="sheet-title">Training löschen?</div><div class="sheet-sub">„' + esc(w.name) + '“ vom ' + fmtDatumLang(w.startedAt) + ' wird endgültig entfernt.</div>' +
       '<div class="sheet-actions"><button class="btn btn-danger" data-action="wo-delete-confirm">Löschen</button>' +
       '<button class="btn" data-action="sheet-close">Abbrechen</button></div>');
   },
@@ -5401,7 +5793,7 @@ const ACTIONS = {
     const wex = editDraft.exercises[+el.dataset.x];
     const letzter = wex.sets[wex.sets.length - 1];
     wex.sets.push({ kg: letzter ? letzter.kg : null, reps: letzter ? letzter.reps : null, rpe: null, warmup: false, doneAt: Date.now(), restSec: null });
-    render();
+    renderAmKnopf(el);
   },
   'edit-ex-del': el => {
     editDraft.exercises.splice(+el.dataset.x, 1);
@@ -5413,22 +5805,22 @@ const ACTIONS = {
   }),
 
   /* Übungen */
-  'ueb-open': el => { markViewAnim(); uebSub = { exId: el.dataset.id }; render(); nachOben(); },
-  'ueb-back': () => { markViewAnim(); uebSub = null; render(); },
+  'ueb-open': el => { uebSub = { exId: el.dataset.id }; render(); nachOben(); },
+  'ueb-back': () => { uebSub = null; render(); },
   'filter-mg': el => { uebFilter.mg = el.dataset.mg === 'Alle' ? null : el.dataset.mg; render(); },
   'filter-eq': el => { uebFilter.eq = el.dataset.eq === 'Alle Geräte' ? null : el.dataset.eq; render(); },
   'filter-reset': () => { uebFilter = { q: '', mg: null, eq: null }; render(); },
   'cu-new': () => openSheet('<div class="sheet-title">Eigene Übung</div>' +
     '<div class="form-row"><label>Name</label><input class="input" id="cu-name" placeholder="z. B. Kabelzug einarmig"></div>' +
     '<div class="form-row"><label>Muskelgruppe</label><select class="input" id="cu-mg">' + MGS.map(m => '<option>' + esc(m) + '</option>').join('') + '</select></div>' +
-    '<div class="form-row"><label>Equipment</label><select class="input" id="cu-eq">' + EQS.map(m => '<option>' + esc(m) + '</option>').join('') + '</select></div>' +
-    '<div class="setting-row" style="box-shadow:none"><div class="li-main"><div class="li-title li-title-sm">Grundübung</div>' +
+    '<div class="form-row"><label>Gerät</label><select class="input" id="cu-eq">' + EQS.map(m => '<option>' + esc(m) + '</option>').join('') + '</select></div>' +
+    '<div class="setting-row"><div class="li-main"><div class="li-title li-title-sm">Grundübung</div>' +
     '<div class="li-sub">längere Standardpause</div></div>' +
     '<label class="switch"><input type="checkbox" id="cu-compound"><span class="knob"></span></label></div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="cu-save">Anlegen</button></div>'),
   'cu-save': () => {
     const name = $('#cu-name').value.trim();
-    if (!name) { showToast('Bitte einen Namen eingeben'); return; }
+    if (!name) { fehlt('Bitte einen Namen eingeben', '#cu-name'); return; }
     S.customExercises.push({
       id: 'cu-' + Date.now(), name,
       mg: $('#cu-mg').value, eq: $('#cu-eq').value,
@@ -5444,8 +5836,8 @@ const ACTIONS = {
     openSheet('<div class="sheet-title">Übung bearbeiten</div>' +
       '<div class="form-row"><label>Name</label><input class="input" id="cu-name" value="' + esc(ex.name) + '"></div>' +
       '<div class="form-row"><label>Muskelgruppe</label><select class="input" id="cu-mg">' + MGS.map(m => '<option' + (m === ex.mg ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
-      '<div class="form-row"><label>Equipment</label><select class="input" id="cu-eq">' + EQS.map(m => '<option' + (m === ex.eq ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
-      '<div class="setting-row" style="box-shadow:none"><div class="li-main"><div class="li-title li-title-sm">Grundübung</div>' +
+      '<div class="form-row"><label>Gerät</label><select class="input" id="cu-eq">' + EQS.map(m => '<option' + (m === ex.eq ? ' selected' : '') + '>' + esc(m) + '</option>').join('') + '</select></div>' +
+      '<div class="setting-row"><div class="li-main"><div class="li-title li-title-sm">Grundübung</div>' +
       '<div class="li-sub">längere Standardpause, größerer Steigerungsschritt</div></div>' +
       '<label class="switch"><input type="checkbox" id="cu-compound"' + (ex.compound ? ' checked' : '') + '><span class="knob"></span></label></div>' +
       '<div class="sheet-actions"><button class="btn btn-primary" data-action="cu-edit-save" data-id="' + esc(ex.id) + '">Speichern</button></div>');
@@ -5454,7 +5846,7 @@ const ACTIONS = {
     const c = S.customExercises.find(e => e.id === el.dataset.id);
     if (!c) return;
     const name = $('#cu-name').value.trim();
-    if (!name) { showToast('Bitte einen Namen eingeben'); return; }
+    if (!name) { fehlt('Bitte einen Namen eingeben', '#cu-name'); return; }
     c.name = name;
     c.mg = $('#cu-mg').value;
     c.eq = $('#cu-eq').value;
@@ -5466,8 +5858,8 @@ const ACTIONS = {
   },
   'cu-del': el => {
     const id = el.dataset.id;
-    if (sessionsFor(id).length) { showToast('Übung wird im Verlauf verwendet — nicht löschbar'); return; }
-    if (S.templates.some(t => t.exercises.some(it => it.exId === id))) { showToast('Übung wird in einem Plan verwendet — nicht löschbar'); return; }
+    if (sessionsFor(id).length) { showToast('Nicht löschbar: Die Übung steht im Verlauf'); return; }
+    if (S.templates.some(t => t.exercises.some(it => it.exId === id))) { showToast('Nicht löschbar: Die Übung steht in einem Plan'); return; }
     S.customExercises = S.customExercises.filter(e => e.id !== id);
     delete S.exerciseSettings[id];
     uebSub = null;
@@ -5483,7 +5875,9 @@ const ACTIONS = {
     const date = $('#run-date').value;
     const km = parseNum($('#run-km').value);
     const dauer = parseDauer($('#run-dauer').value);
-    if (!date || !km || km <= 0 || !dauer) { showToast('Bitte Datum, Distanz und Dauer angeben'); return; }
+    if (!date) { fehlt('Bitte ein Datum wählen', '#run-date'); return; }
+    if (!(km > 0)) { fehlt('Bitte die Distanz eintragen', '#run-km'); return; }
+    if (!dauer) { fehlt('Bitte die Dauer eintragen, zum Beispiel 28:30', '#run-dauer'); return; }
     const startedAt = new Date(date + 'T12:00').getTime();
     const notiz = $('#run-notiz').value.trim();
     let neuId = null;
@@ -5515,9 +5909,9 @@ const ACTIONS = {
   'bw-add': () => {
     let liste = '';
     [...S.bodyweight].reverse().slice(0, 6).forEach(b => {
-      liste += '<div class="setting-row" style="min-height:44px;padding:8px 12px"><div class="li-main"><div class="li-title li-title-sm">' + fmtKg(b.kg) + ' kg</div>' +
+      liste += '<div class="setting-row"><div class="li-main"><div class="li-title li-title-sm">' + fmtKg(b.kg) + ' kg</div>' +
         '<div class="li-sub">' + b.date.split('-').reverse().join('.') + '</div></div>' +
-        '<button class="del-btn" data-action="bw-del" data-date="' + b.date + '">×</button></div>';
+        '<button class="weg-btn" data-action="bw-del" data-date="' + b.date + '" aria-label="Eintrag löschen">' + Icons.sym('zu') + '</button></div>';
     });
     openSheet('<div class="sheet-title">Körpergewicht</div>' +
       '<div class="form-row"><label>Datum</label><input type="date" class="input" id="bw-date" value="' + todayStr() + '"></div>' +
@@ -5528,7 +5922,8 @@ const ACTIONS = {
   'bw-save': () => {
     const date = $('#bw-date').value;
     const kg = parseNum($('#bw-kg').value);
-    if (!date || kg == null || kg <= 0) { showToast('Bitte Datum und Gewicht angeben'); return; }
+    if (!date) { fehlt('Bitte ein Datum wählen', '#bw-date'); return; }
+    if (!(kg > 0)) { fehlt('Bitte das Gewicht eintragen', '#bw-kg'); return; }
     S.bodyweight = S.bodyweight.filter(b => b.date !== date);
     S.bodyweight.push({ date, kg });
     S.bodyweight.sort((a, b) => (a.date < b.date ? -1 : 1));
@@ -5549,7 +5944,7 @@ const ACTIONS = {
   'export-clip': () => exportClipboard(),
   'import-open': () => openSheet('<div class="sheet-title">Import</div>' +
     '<div class="sheet-sub">JSON-Datei wählen oder Text einfügen. Die aktuellen Daten werden vorher automatisch als Backup gesichert.</div>' +
-    '<input type="file" id="imp-file" accept=".json,application/json" class="input" style="padding:11px">' +
+    '<input type="file" id="imp-file" accept=".json,application/json" class="input input-datei">' +
     '<div class="form-row mt-m"><label>… oder JSON-Text einfügen</label><textarea class="input" id="imp-text"></textarea></div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="imp-go">Importieren</button></div>'),
   'imp-go': () => {
@@ -5565,16 +5960,16 @@ const ACTIONS = {
     }
   },
   'strong-open': () => openSheet('<div class="sheet-title">Import aus Strong</div>' +
-    '<div class="sheet-sub">In der Strong-App: <b>Profil → Einstellungen → „Export Strong Data"</b> — du erhältst eine CSV-Datei (z. B. per Mail oder in „Dateien"). Wähle sie hier aus.<br><br>' +
-    '<b>Verlauf importieren</b> übernimmt alle vergangenen Workouts (inkl. Pausenzeiten) in deinen Verlauf und deine Statistiken.<br>' +
-    '<b>Nur Pläne erstellen</b> legt aus der jeweils letzten Einheit jedes Workout-Namens (z. B. „Chest", „Legs") eine Vorlage an — ohne den Verlauf zu füllen. Beides ist wiederholbar, Vorhandenes wird übersprungen.</div>' +
-    '<input type="file" id="strong-file" accept=".csv,text/csv" class="input" style="padding:11px">' +
+    '<div class="sheet-sub">In der Strong-App: <b>Profil → Einstellungen → „Export Strong Data“</b> – du erhältst eine CSV-Datei (z. B. per Mail oder in „Dateien“). Wähle sie hier aus.<br><br>' +
+    '<b>Verlauf importieren</b> übernimmt alle vergangenen Trainings samt Pausenzeiten in deinen Verlauf und deine Statistiken.<br>' +
+    '<b>Nur Pläne erstellen</b> legt für jeden Namen (z. B. „Chest“, „Legs“) aus der letzten Einheit einen Plan an, ohne den Verlauf zu füllen. Beides ist wiederholbar, Vorhandenes wird übersprungen.</div>' +
+    '<input type="file" id="strong-file" accept=".csv,text/csv" class="input input-datei">' +
     '<div class="setting-row mt-m"><div class="li-main"><div class="li-title li-title-sm">Original-Übungsnamen behalten</div>' +
     '<div class="li-sub">Übungen heißen wie in Strong und werden bei Bedarf neu angelegt. Aus: bekannte Übungen werden den deutschen Kraftlog-Übungen zugeordnet.</div></div>' +
     '<label class="switch"><input type="checkbox" id="strong-namen" checked><span class="knob"></span></label></div>' +
-    '<div class="setting-row mt-m"><div class="li-main"><div class="li-title li-title-sm">Gewichtseinheit in Strong</div>' +
+    '<div class="setting-row"><div class="li-main"><div class="li-title li-title-sm">Gewichtseinheit in Strong</div>' +
     '<div class="li-sub">nur nötig, falls die Datei keine Einheiten-Spalte hat</div></div>' +
-    '<select class="input-mini" id="strong-unit" style="width:70px"><option value="kg">kg</option><option value="lbs">lbs</option></select></div>' +
+    waehlerHtml('id="strong-unit"', [['kg', 'kg'], ['lbs', 'lbs']], 'kg') + '</div>' +
     '<div class="form-row mt-m"><label>… oder CSV-Text einfügen</label><textarea class="input" id="strong-text"></textarea></div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="strong-go">Verlauf importieren</button>' +
     '<button class="btn btn-soft" data-action="strong-plaene">Nur Pläne erstellen</button></div>'),
@@ -5602,7 +5997,7 @@ const ACTIONS = {
   'tpl-bulk-del': () => {
     if (!planAuswahl || !planAuswahl.size) { showToast('Nichts ausgewählt'); return; }
     const namen = S.templates.filter(t => planAuswahl.has(t.id)).map(t => esc(t.name));
-    openSheet('<div class="sheet-title">' + namen.length + ' Pläne löschen?</div>' +
+    openSheet('<div class="sheet-title">' + (namen.length === 1 ? 'Plan' : namen.length + ' Pläne') + ' löschen?</div>' +
       '<div class="sheet-sub">' + namen.join(', ') + '<br>Deine Trainings im Verlauf bleiben erhalten.</div>' +
       '<div class="sheet-actions"><button class="btn btn-danger" data-action="tpl-bulk-del-confirm">Löschen</button>' +
       '<button class="btn" data-action="sheet-close">Abbrechen</button></div>');
@@ -5614,7 +6009,7 @@ const ACTIONS = {
     save();
     closeSheet();
     render();
-    showToast(n + ' Pläne gelöscht');
+    showToast(n === 1 ? 'Plan gelöscht' : n + ' Pläne gelöscht');
   },
   'tpl-bulk-export': () => {
     if (!planAuswahl || !planAuswahl.size) { showToast('Nichts ausgewählt'); return; }
@@ -5633,11 +6028,11 @@ const ACTIONS = {
     planAuswahl = null;
     save();
     render();
-    showToast(n + ' Pläne dupliziert');
+    showToast(n === 1 ? 'Plan dupliziert' : n + ' Pläne dupliziert');
   },
   'tpl-import-open': () => openSheet('<div class="sheet-title">Pläne importieren</div>' +
-    '<div class="sheet-sub">Wähle eine Kraftlog-Plan-Datei (aus „Exportieren" — deiner oder von Freunden). Enthaltene eigene Übungen werden automatisch mit angelegt. Hast du schon Pläne, wählst du im nächsten Schritt je Plan: neu anlegen, einen bestehenden ersetzen, anhängen oder überspringen.</div>' +
-    '<input type="file" id="tplimp-file" accept=".json,application/json" class="input" style="padding:11px">' +
+    '<div class="sheet-sub">Wähle eine Kraftlog-Plan-Datei (aus „Exportieren“ – deiner oder von Freunden). Enthaltene eigene Übungen werden automatisch mit angelegt. Hast du schon Pläne, wählst du im nächsten Schritt je Plan: neu anlegen, einen bestehenden ersetzen, anhängen oder überspringen.</div>' +
+    '<input type="file" id="tplimp-file" accept=".json,application/json" class="input input-datei">' +
     '<div class="form-row mt-m"><label>… oder Text einfügen</label><textarea class="input" id="tplimp-text"></textarea></div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="tpl-import-go">Importieren</button></div>'),
   'tpl-import-go': () => {
@@ -5672,7 +6067,7 @@ const ACTIONS = {
     if (!backup) { showToast('Kein Backup vorhanden'); return; }
     let obj;
     try { obj = JSON.parse(backup); } catch (e) { showToast('Backup ist beschädigt'); return; }
-    try { localStorage.setItem(BACKUP_KEY, JSON.stringify(S)); } catch (e) { }
+    if (!backupAnlegen()) { showToast('Kein Platz, um den jetzigen Stand zu behalten. Bitte zuerst exportieren.'); return; }
     readOnly = false;
     S = migrate(mergeState(obj));
     verlaufSub = null; uebSub = null; trainSub = null; editDraft = null; tplDraft = null;
@@ -5681,6 +6076,18 @@ const ACTIONS = {
     applyTheme();
     render();
     showToast('Backup wiederhergestellt');
+  },
+  'backup-loeschen': () => openSheet('<div class="sheet-title">Altes Backup löschen?</div>' +
+    '<div class="sheet-sub">Es stammt vom letzten Import und belegt etwa so viel Platz wie dein ganzer Verlauf. Deine Trainings und Pläne bleiben, danach wird wieder gespeichert.</div>' +
+    '<div class="sheet-actions"><button class="btn btn-danger" data-action="backup-loeschen-confirm">Backup löschen</button>' +
+    '<button class="btn" data-action="sheet-close">Abbrechen</button></div>'),
+  'backup-loeschen-confirm': () => {
+    try { localStorage.removeItem(BACKUP_KEY); } catch (e) { }
+    save();
+    speicherPruefen(JSON.stringify(S));
+    closeSheet();
+    render();
+    showToast(speicherVoll ? 'Backup gelöscht, der Platz reicht trotzdem nicht. Bitte exportieren.' : 'Backup gelöscht, alles ist wieder gesichert');
   },
   /* Strava */
   'strava-verbinden': () => {
@@ -5699,10 +6106,10 @@ const ACTIONS = {
     showToast('Strava getrennt');
   },
   'strava-hilfe': () => openSheet('<div class="sheet-title">Strava einrichten</div>' +
-    '<div class="sheet-sub">Einmalig, ca. 5 Minuten. Strava erlaubt keine direkten Browser-Zugriffe — deshalb läuft ein Mini-Vermittler unter deinem eigenen kostenlosen Cloudflare-Account (dein Client-Secret bleibt dort, nie im Browser).</div>' +
-    '<div class="info-box"><b>1. Strava-API-App anlegen</b><br>strava.com/settings/api → Anwendung erstellen: Name „Kraftlog", Website https://vtokyy.github.io, Autorisierungs-Callback-Domain: <b>vtokyy.github.io</b>. Danach Client-ID und Client-Secret notieren.</div>' +
-    '<div class="info-box"><b>2. Cloudflare Worker anlegen</b><br>dash.cloudflare.com (kostenloser Account) → Workers &amp; Pages → Create Worker → Deploy → „Edit code" → den Inhalt der Datei <b>strava-proxy.js</b> aus dem Kraftlog-GitHub-Repo (github.com/vTokyy/kraftlog) einfügen → Deploy. Dann unter Settings → Variables: <b>STRAVA_CLIENT_ID</b> (Text), <b>STRAVA_CLIENT_SECRET</b> (Secret) und empfohlen <b>KRAFTLOG_KEY</b> (Secret, frei gewählter Zugangsschlüssel — denselben Wert unten bei „Zugangsschlüssel" eintragen).</div>' +
-    '<div class="info-box"><b>3. Verbinden</b><br>Worker-URL (https://….workers.dev) und Client-ID hier eintragen → „Mit Strava verbinden" → bei Strava freigeben. Fertig — ab dann wird jedes beendete Training automatisch gepostet.</div>' +
+    '<div class="sheet-sub">Einmalig, ca. 5 Minuten. Strava erlaubt keine direkten Browser-Zugriffe – deshalb läuft ein Mini-Vermittler unter deinem eigenen kostenlosen Cloudflare-Account (dein Client-Secret bleibt dort, nie im Browser).</div>' +
+    '<div class="info-box"><b>1. Strava-API-App anlegen</b><br>strava.com/settings/api → Anwendung erstellen: Name „Kraftlog“, Website https://vtokyy.github.io, Autorisierungs-Callback-Domain: <b>vtokyy.github.io</b>. Danach Client-ID und Client-Secret notieren.</div>' +
+    '<div class="info-box"><b>2. Cloudflare Worker anlegen</b><br>dash.cloudflare.com (kostenloser Account) → Workers &amp; Pages → Create Worker → Deploy → „Edit code“ → den Inhalt der Datei <b>strava-proxy.js</b> aus dem Kraftlog-GitHub-Repo (github.com/vTokyy/kraftlog) einfügen → Deploy. Dann unter Settings → Variables: <b>STRAVA_CLIENT_ID</b> (Text), <b>STRAVA_CLIENT_SECRET</b> (Secret) und empfohlen <b>KRAFTLOG_KEY</b> (Secret, frei gewählter Zugangsschlüssel – denselben Wert unten bei „Zugangsschlüssel“ eintragen).</div>' +
+    '<div class="info-box"><b>3. Verbinden</b><br>Worker-URL (https://….workers.dev) und Client-ID hier eintragen → „Mit Strava verbinden“ → bei Strava freigeben. Fertig – ab dann wird jedes beendete Training automatisch gepostet.</div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Alles klar</button></div>'),
   'push-aktivieren': async () => {
     const st = S.settings.strava;
@@ -5716,7 +6123,7 @@ const ACTIONS = {
       if (erlaubnis !== 'granted') { showToast('Benachrichtigungen wurden nicht erlaubt'); return; }
       const reg = await navigator.serviceWorker.ready;
       const vap = await (await workerFetch('/push/vapid')).json();
-      if (!vap.publicKey) throw new Error('Worker liefert keinen Schlüssel — Worker aktuell?');
+      if (!vap.publicKey) throw new Error('Worker liefert keinen Schlüssel. Ist er aktuell?');
       const alt = await reg.pushManager.getSubscription();
       if (alt) await alt.unsubscribe();
       const sub = await reg.pushManager.subscribe({
@@ -5736,7 +6143,7 @@ const ACTIONS = {
   'push-test': async () => {
     if (!pushAktiv()) { showToast('Push ist nicht vollständig eingerichtet'); return; }
     if (!navigator.onLine) { showToast('Keine Internetverbindung'); return; }
-    showToast('Test läuft — Handy jetzt sperren');
+    showToast('Test läuft. Handy jetzt sperren');
     try {
       const r = await workerFetch('/push/planen', {
         method: 'POST',
@@ -5748,7 +6155,7 @@ const ACTIONS = {
       });
       if (!r || !r.ok) showToast('Worker antwortet nicht (' + (r ? r.status : 'kein Netz') + ')');
     } catch (e) {
-      showToast('Worker nicht erreichbar — URL und Schlüssel prüfen');
+      showToast('Worker nicht erreichbar: URL und Schlüssel prüfen');
     }
   },
   'push-aus': async () => {
@@ -5779,7 +6186,7 @@ const ACTIONS = {
       if (!swReloadGeplant) showToast(S.activeWorkout ? 'Wird nach dem Training aktiv' : 'Neue Version wird geladen …');
       return;
     }
-    if (!navigator.onLine) { showToast('Kein Internet — für ein Update musst du online sein'); return; }
+    if (!navigator.onLine) { showToast('Kein Internet – für ein Update musst du online sein'); return; }
     showToast('Suche nach Update …');
     swReg.update().then(() => {
       setTimeout(() => {
@@ -5787,11 +6194,11 @@ const ACTIONS = {
         if (swReg.installing || swReg.waiting || neueVersionBereit) showToast('Neue Version wird geladen …');
         else showToast('Du hast bereits die neueste Version (' + APP_VERSION + ')');
       }, 1500);
-    }).catch(() => showToast('Update-Prüfung fehlgeschlagen — bist du online?'));
+    }).catch(() => showToast('Update-Prüfung fehlgeschlagen – bist du online?'));
   },
 
   'wipe': () => openSheet('<div class="sheet-title">Alle Daten löschen?</div>' +
-    '<div class="sheet-sub">Alle Trainings, Pläne und Einstellungen werden entfernt. Das lässt sich nicht rückgängig machen — vorher exportieren!</div>' +
+    '<div class="sheet-sub">Alle Trainings, Pläne und Einstellungen werden entfernt. Das lässt sich nicht rückgängig machen – vorher exportieren!</div>' +
     '<div class="sheet-actions"><button class="btn btn-danger" data-action="wipe-confirm">Ja, endgültig löschen</button>' +
     '<button class="btn" data-action="sheet-close">Abbrechen</button></div>'),
   'wipe-confirm': () => {
@@ -5806,19 +6213,267 @@ const ACTIONS = {
   }
 };
 
+/* ---------- Bedienung: Haptik, Druck, Gesten ----------
+ * Ein Tick heißt immer dasselbe: „Das hat etwas bewirkt." Er kommt bei Haken,
+ * Werten, Auswahlen, Schaltern und beim Abschließen — nie beim bloßen Blättern,
+ * Öffnen oder Abbrechen. Sonst wird er zum Dauergeräusch, das man überfühlt.
+ * Wie der Tick auf dem iPhone entsteht, steht in timer.js. */
+const TICK_AKTIONEN = new Set([
+  'check', 'step', 'set-add', 'set-del', 'set-warmup', 'set-entfernen', 'prog-apply', 'schritt-antwort',
+  'satz-select', 'satz-select-all', 'satz-select-del-confirm', 'wo-ex-move', 'wo-ex-remove', 'wo-ex-pause-set', 'wo-wu-apply', 'wu-anzahl', 'wu-apply',
+  'rest-done', 'rest-skip', 'rest-minus', 'rest-plus', 'rest-frei-start', 'rest-ziel-set', 'rad-pick',
+  'wo-start', 'wo-finish-confirm', 'wo-discard-confirm', 'pu-keep', 'pu-werte', 'pu-struktur', 'period-neustart',
+  'reha-schmerz-set', 'reha-morgen-set', 'reha-stufe-vor', 'reha-an', 'reha-aus',
+  'filter-mg', 'filter-eq', 'filter-reset', 'stat-mg', 'stat-mode', 'wp-zuweisen', 'zu-setzen', 'zu-passt',
+  'tpl-ex-up', 'tpl-ex-down', 'tpl-ex-del', 'tpl-set-add', 'tpl-set-del', 'tpl-set-warm', 'tpl-save', 'tpl-select', 'tpl-select-all', 'tpl-bulk-dup',
+  'tpl-single-dup', 'tpl-single-del-confirm', 'tpl-del-confirm', 'tpl-bulk-del-confirm', 'tpl-import-anwenden',
+  'edit-set-w', 'edit-set-del', 'edit-set-add', 'edit-ex-del', 'wo-edit-save', 'wo-delete-confirm',
+  'run-save', 'run-del', 'bw-save', 'bw-del', 'cu-save', 'cu-edit-save', 'cu-del', 'wo-note-save', 'wo-ex-notiz-save', 'wo-ex-umbenennen-save',
+  'backup-restore-confirm', 'backup-loeschen-confirm', 'wipe-confirm'
+]);
+const HAPTIK_WEG = Signal.haptikWeg();
+function haptikAn() { return !!HAPTIK_WEG && S.settings.vibration !== false; }
+/* iPhone: die Tick-Fläche muss im Knopf liegen, BEVOR der Finger kommt. */
+function tickFlaechenSetzen(wurzel) {
+  if (HAPTIK_WEG !== 'schalter' || !haptikAn()) return;
+  const setze = el => {
+    if (!TICK_AKTIONEN.has(el.dataset.action) || el.lastElementChild && el.lastElementChild.className === 'tick') return;
+    el.appendChild(Signal.tickFlaeche());
+  };
+  const knopf = wurzel.closest('button[data-action]');
+  if (knopf) setze(knopf);
+  wurzel.querySelectorAll('button[data-action]').forEach(setze);
+  /* Die Schalter der Einstellungen sind schon echte Kontrollkästchen: Mit dem
+     Attribut ticken sie auf dem iPhone von selbst. */
+  wurzel.querySelectorAll('.switch input').forEach(i => i.setAttribute('switch', ''));
+}
+function haptikEinrichten() {
+  if (HAPTIK_WEG !== 'schalter') return;
+  document.querySelectorAll('label.tick').forEach(l => l.remove());
+  document.querySelectorAll('.switch input').forEach(i => i.removeAttribute('switch'));
+  tickFlaechenSetzen(document.body);
+}
+if (HAPTIK_WEG === 'schalter') {
+  new MutationObserver(liste => liste.forEach(m => m.addedNodes.forEach(n => {
+    if (n.className === 'tick' || !n.isConnected) return;
+    tickFlaechenSetzen(n.nodeType === 1 ? n : m.target);
+  }))).observe(document.body, { childList: true, subtree: true });
+}
+
+/* Halten zum Hochzählen: ± läuft nach kurzem Halten weiter und wird schneller.
+   Der Klick beim Loslassen zählt dann nicht noch einmal. */
+let halten = null;
+let haltenGerade = false;
+function haltenStart(el, e) {
+  haltenEnde();
+  haltenGerade = false;
+  const s = S.activeWorkout.exercises[+el.dataset.ex].sets[+el.dataset.set];
+  const h = halten = { el: el, n: 0, uhr: 0, x: e.clientX, y: e.clientY, vor: s[el.dataset.field] };
+  const schritt = () => {
+    if (halten !== h) return;
+    haltenGerade = true;
+    ACTIONS.step(el);
+    if (HAPTIK_WEG === 'vibration' && haptikAn()) Signal.tick();
+    h.n++;
+    h.uhr = setTimeout(schritt, h.n < 6 ? 130 : (h.n < 16 ? 80 : 45));
+  };
+  h.uhr = setTimeout(schritt, 420);
+  /* Direkt am Knopf: Das Ende kommt auch an, wenn er zwischendurch aus dem
+     Dokument fällt (Zeilen werden neu aufgebaut). */
+  ['pointerup', 'pointercancel', 'pointerleave', 'touchend', 'touchcancel'].forEach(t => el.addEventListener(t, haltenEnde, { once: true }));
+}
+function haltenEnde(e) {
+  if (!halten) return;
+  const h = halten;
+  clearTimeout(h.uhr);
+  halten = null;
+  /* Das Scrollen hat übernommen: Der Daumen lag nur auf, das Gezählte gilt nicht. */
+  if (h.n && e && /cancel$/.test(e.type) && S.activeWorkout) satzWertSetzen(h.el, h.vor);
+}
+document.addEventListener('pointerdown', e => {
+  haltenGerade = false;
+  const el = e.target.closest && e.target.closest('.step-btn[data-action="step"]');
+  if (el && !el.disabled && e.isPrimary !== false && S.activeWorkout) haltenStart(el, e);
+});
+document.addEventListener('pointermove', e => {
+  if (halten && e.isPrimary !== false && Math.hypot(e.clientX - halten.x, e.clientY - halten.y) > 30) haltenEnde();
+});
+document.addEventListener('pointerup', haltenEnde);
+document.addEventListener('pointercancel', haltenEnde);
+document.addEventListener('visibilitychange', haltenEnde);
+/* Liegt gerade ein Finger auf dem Glas? Nebenbei nötig: Ohne touchstart-Listener
+   zeigt iOS :active erst verspätet — oder gar nicht. */
+let fingerLiegt = false;
+['touchstart', 'touchend', 'touchcancel'].forEach(t =>
+  document.addEventListener(t, e => { fingerLiegt = e.touches.length > 0; }, { passive: true, capture: true }));
+
+/* Sheet nach unten wegziehen. Die Fläche hängt am Finger; losgelassen wird nach
+   Weg ODER Schwung entschieden, sonst federt sie zurück. */
+(function () {
+  const sheet = $('#sheet');
+  const panel = $('#sheet-panel');
+  let z = null;
+  const loesen = () => {
+    z = null;
+    sheet.classList.remove('zieht');
+    sheet.style.removeProperty('--zug');
+    sheet.style.removeProperty('--zug-anteil');
+  };
+  panel.addEventListener('input', () => { sheetGewarnt = false; });
+  panel.addEventListener('touchstart', e => {
+    if (z && z.an) loesen();        // zweiter Finger: Geste aus, Blatt zurück
+    z = null;
+    if (e.touches.length !== 1 || e.target.closest('.rad-wrap, textarea, input[type="range"], select')) return;
+    const t = e.touches[0];
+    z = { x: t.clientX, y: t.clientY, dy: 0, an: false, letzteY: t.clientY, letzteT: e.timeStamp, v: 0 };
+  }, { passive: true });
+  panel.addEventListener('touchmove', e => {
+    if (!z) return;
+    const t = e.touches[0];
+    const dy = t.clientY - z.y;
+    if (!z.an) {
+      if (panel.scrollTop > 0 || dy < -4 || Math.abs(t.clientX - z.x) > Math.abs(dy) + 6) { z = null; return; }
+      /* Erst ab 5 px: Wer beim Tippen den Daumen abrollt, tippt trotzdem. */
+      if (dy > 5 && e.cancelable) e.preventDefault();   // sonst beginnt iOS zu scrollen
+      if (dy < 8) return;
+      z.an = true;
+      z.y = t.clientY;
+      sheet.classList.add('zieht');
+      if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+      return;
+    }
+    if (e.cancelable) e.preventDefault();
+    z.dy = Math.max(0, dy);
+    const dt = e.timeStamp - z.letzteT;
+    if (dt > 0) { z.v = 0.6 * ((t.clientY - z.letzteY) / dt) + 0.4 * z.v; z.letzteY = t.clientY; z.letzteT = e.timeStamp; }
+    sheet.style.setProperty('--zug', z.dy + 'px');
+    sheet.style.setProperty('--zug-anteil', String(Math.min(1, z.dy / panel.offsetHeight)));
+  }, { passive: false });
+  const los = e => {
+    if (!z || !z.an) { z = null; return; }
+    const { dy, v, letzteT } = z;
+    const steht = e.timeStamp - letzteT > 90;      // Finger ruhte vor dem Loslassen: kein Schwung
+    const zu = e.type === 'touchend' && (dy > Math.min(160, panel.offsetHeight * 0.4) || (!steht && v > 0.45 && dy > 16));
+    z = null;
+    sheet.classList.remove('zieht');
+    if (!zu || !sheetZu()) loesen();
+  };
+  panel.addEventListener('touchend', los);
+  panel.addEventListener('touchcancel', los);
+})();
+
+/* Vom linken Rand wischen = zurück, wie in jeder iPhone-App. Ausgelöst wird der
+   Zurück-Knopf der Ansicht selbst — es gibt also keinen zweiten Rückweg. */
+(function () {
+  const v = $('#view');
+  let z = null;
+  randLoesen = () => {
+    z = null;
+    v.classList.remove('zieht');
+    v.style.removeProperty('transform');
+    v.style.removeProperty('opacity');
+  };
+  v.addEventListener('touchstart', e => {
+    if (z && z.an) randLoesen();
+    z = null;
+    if (e.touches.length !== 1 || e.touches[0].clientX > 24) return;
+    const knopf = v.querySelector('.back-btn, [data-action="wo-minimieren"]');
+    if (!knopf) return;
+    const t = e.touches[0];
+    z = { knopf: knopf, x: t.clientX, y: t.clientY, dx: 0, an: false, letzteX: t.clientX, letzteT: e.timeStamp, v: 0 };
+  }, { passive: true });
+  v.addEventListener('touchmove', e => {
+    if (!z) return;
+    const t = e.touches[0];
+    const dx = t.clientX - z.x;
+    if (!z.an) {
+      if (Math.abs(t.clientY - z.y) > 10 && Math.abs(t.clientY - z.y) > dx) { z = null; return; }
+      if (dx < 10) return;
+      z.an = true;
+      v.classList.remove('enter', 'enter-vor', 'enter-zurueck', 'federt');   // sonst liefe die Einfahrt beim Loslassen neu an
+      v.classList.add('zieht');
+    }
+    z.dx = Math.max(0, dx - 10);
+    const dt = e.timeStamp - z.letzteT;
+    if (dt > 0) { z.v = 0.6 * ((t.clientX - z.letzteX) / dt) + 0.4 * z.v; z.letzteX = t.clientX; z.letzteT = e.timeStamp; }
+    v.style.transform = 'translateX(' + z.dx + 'px)';
+    v.style.opacity = String(1 - 0.5 * Math.min(1, z.dx / v.offsetWidth));
+  }, { passive: true });
+  const los = e => {
+    if (!z || !z.an) { z = null; return; }
+    const { dx, v: tempo, knopf, letzteT } = z;
+    const steht = e.timeStamp - letzteT > 90;
+    const zurueck = e.type === 'touchend' && (dx > v.offsetWidth * 0.32 || (!steht && tempo > 0.4 && dx > 24)) && knopf.isConnected;
+    v.classList.toggle('federt', !zurueck);
+    randLoesen();
+    if (zurueck) knopf.click();
+  };
+  v.addEventListener('touchend', los);
+  v.addEventListener('touchcancel', los);
+})();
+
+/* Mit dem Finger über ein Diagramm fahren: Der nächstgelegene Punkt meldet sich,
+   man muss ihn nicht treffen. Senkrechtes Scrollen bleibt frei (touch-action). */
+let chartFinger = null;
+document.addEventListener('pointerdown', e => {
+  const c = e.target.closest && e.target.closest('.chart');
+  chartFinger = c && c.querySelector('.chart-dot-hit') ? c : null;
+});
+document.addEventListener('pointermove', e => {
+  if (!chartFinger || !chartFinger.isConnected || !(e.buttons || e.pointerType === 'touch')) return;
+  let nah = null;
+  let best = Infinity;
+  chartFinger.querySelectorAll('.chart-dot-hit').forEach(h => {
+    const r = h.getBoundingClientRect();
+    const d = Math.abs(r.left + r.width / 2 - e.clientX);
+    if (d < best) { best = d; nah = h; }
+  });
+  if (nah) showChartTip(nah, e);
+});
+document.addEventListener('pointerup', () => { chartFinger = null; });
+document.addEventListener('pointercancel', () => { chartFinger = null; hideChartTip(); });
+
 /* ---------- Event-Delegation ---------- */
+function aktionAusloesen(el, e) {
+  if (!el || el.disabled) return;
+  if (nachtipp && e && e.isTrusted && el.closest('#view, #sheet')) return;
+  if (haltenGerade && el.dataset.action === 'step') { haltenGerade = false; return; }
+  const fn = ACTIONS[el.dataset.action];
+  if (!fn) return;
+  if (HAPTIK_WEG === 'vibration' && haptikAn() && TICK_AKTIONEN.has(el.dataset.action)) Signal.tick();
+  fn(el, e);
+}
+/* Ein Tipp auf eine Tick-Fläche kommt zweimal an: erst am Label, dann — nachdem
+   WebKit den Schalter umgelegt und getickt hat — am Schalter selbst. Gezählt wird
+   der zweite. Bleibt er aus, löst der Timer die Aktion trotzdem aus: lieber ein
+   Tipp ohne Tick als einer ohne Wirkung. */
+let tickOffen = null;
 document.addEventListener('click', e => {
-  const dot = e.target.closest('.chart-dot-hit');
+  const ziel = e.target;
+  if (ziel.className === 'tick') {
+    const knopf = ziel.closest('[data-action]');
+    const offen = tickOffen = { knopf: knopf };
+    setTimeout(() => {
+      if (tickOffen !== offen) return;
+      tickOffen = null;
+      aktionAusloesen(knopf, e);
+    }, 0);
+    return;
+  }
+  if (ziel.parentElement && ziel.parentElement.className === 'tick') tickOffen = null;
+  const dot = ziel.closest('.chart-dot-hit');
   if (dot) { showChartTip(dot, e); return; }
   hideChartTip();
-  const el = e.target.closest('[data-action]');
-  if (!el) return;
-  const fn = ACTIONS[el.dataset.action];
-  if (fn) fn(el, e);
+  aktionAusloesen(ziel.closest('[data-action]'), e);
+});
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('#sheet').classList.contains('hidden')) sheetZu();
+  if (e.key === 'Enter' && !e.isComposing && e.target.matches('input:not([type="checkbox"], [type="file"])')) e.target.blur();
 });
 
 document.addEventListener('input', e => {
   const el = e.target;
+  if (el.closest && el.closest('.tick')) return;   // Tick-Fläche: kein Eingabefeld
   /* Aktives Workout: kg / Wdh. */
   if (el.dataset.winput) {
     const aw = S.activeWorkout;
@@ -5883,8 +6538,11 @@ document.addEventListener('input', e => {
     return;
   }
   if (el.dataset.pinput) {
-    const list = $('#picker-list');
-    if (list) list.innerHTML = pickerListHtml(el.value);
+    const list = $('#picker-list'), panel = $('#sheet-panel');
+    if (!list) return;
+    list.innerHTML = pickerListHtml(el.value);
+    /* Neue Treffer von vorn zeigen, ohne dass das klebende Feld wandert */
+    panel.scrollTop = Math.min(panel.scrollTop, list.offsetTop - el.closest('.picker-such').offsetHeight - 21);
     return;
   }
   /* Verlauf-Editor */
@@ -5951,6 +6609,7 @@ document.addEventListener('input', e => {
 
 document.addEventListener('change', e => {
   const el = e.target;
+  if (el.closest && el.closest('.tick')) return;
   /* Feld eines abgehakten Satzes verlassen: PR-Abzeichen nachziehen.
      Muss VOR dem Einstellungs-Zweig stehen — Workout-Felder tragen ebenfalls
      ein `data-set` (den Satz-Index), das dort sonst als Einstellungs-Schlüssel
@@ -5959,7 +6618,7 @@ document.addEventListener('change', e => {
     const aw = S.activeWorkout;
     if (!aw) return;
     const s = aw.exercises[+el.dataset.ex].sets[+el.dataset.set];
-    if (s.done === true) { save(); render(); }
+    if (s.done === true) { save(); satzNachziehen(); }
     return;
   }
   if (el.dataset.exper) { periodFeldSetzen(el); return; }
@@ -5971,12 +6630,14 @@ document.addEventListener('change', e => {
     s.rpe = el.value ? parseFloat(el.value) : null;
     el.classList.toggle('set', !!el.value);
     saveSoon();
+    if (satzUhr) render();   // die Auswahl ist zu, ein wartender Neuaufbau darf kommen
     return;
   }
   /* RPE im Verlauf-Editor */
   if (el.dataset.esel === 'rpe') {
     const s = editDraft.exercises[+el.dataset.x].sets[+el.dataset.s];
     s.rpe = el.value ? parseFloat(el.value) : null;
+    el.classList.toggle('leer', !el.value);
     return;
   }
   /* Uhrzeit der Morgen-Erinnerung. Eigenes Attribut, weil der Zahlen-Zweig des
@@ -6020,6 +6681,7 @@ document.addEventListener('change', e => {
     /* Neele-Modus an/aus entscheidet auch, ob eine Morgen-Erinnerung der Reha
        ansteht: an → keine aktive Gruppe mehr → die Planung storniert sich. */
     if (k === 'neele') { rehaMorgenPushPlanen(); applyTheme(); }
+    if (k === 'vibration') haptikEinrichten();
     if (k === 'coach' || k === 'goku' || k === 'neele') render(); // Abhängige UI sofort aktualisieren
     return;
   }
@@ -6053,9 +6715,7 @@ function tick() {
   const el = $('#wo-elapsed');
   if (el && S.activeWorkout) el.textContent = fmtDauer((Date.now() - S.activeWorkout.startedAt) / 1000);
   const rs = $('#wo-ruecksprung');
-  if (rs && !rs.classList.contains('hidden') && S.activeWorkout) {
-    rs.textContent = '‹ Zurück zum Training · ' + fmtDauer((Date.now() - S.activeWorkout.startedAt) / 1000);
-  }
+  if (rs && !rs.classList.contains('hidden') && S.activeWorkout) ruecksprungText();
 }
 /* Scrollposition im Training über einen Kaltstart retten: iOS wirft die PWA
    beim App-Wechsel gern aus dem Speicher, dann stünde man wieder ganz oben. */
@@ -6100,9 +6760,9 @@ function maybeResumePrompt() {
   if (!aw) return;
   if (Date.now() - aw.startedAt < RESUME_FRAGEN_AB_MS) { scrollWiederherstellen(); return; }
   openSheet('<div class="sheet-title">Training fortsetzen?</div>' +
-    '<div class="sheet-sub">„' + esc(aw.name) + '" vom ' + fmtDatumLang(aw.startedAt) + ', ' + fmtUhrzeit(aw.startedAt) + ' Uhr ist noch offen.</div>' +
+    '<div class="sheet-sub">„' + esc(aw.name) + '“ vom ' + fmtDatumLang(aw.startedAt) + ', ' + fmtUhrzeit(aw.startedAt) + ' Uhr ist noch offen.</div>' +
     '<div class="sheet-actions"><button class="btn btn-primary" data-action="sheet-close">Fortsetzen</button>' +
-    '<button class="btn" data-action="wo-finish">Beenden & speichern</button>' +
+    '<button class="btn" data-action="wo-finish">Speichern und beenden</button>' +
     '<button class="btn btn-danger" data-action="wo-discard">Verwerfen</button></div>');
 }
 
@@ -6139,8 +6799,8 @@ if ('serviceWorker' in navigator && location.protocol === 'https:') {
     neueVersionBereit = true;
     swNeuladenWennBereit();
     if (!swReloadGeplant) {
-      showToast(S.activeWorkout ? 'Neue Version bereit — nach dem Training aktiv'
-        : 'Neue Version bereit — wird beim nächsten Öffnen aktiv');
+      showToast(S.activeWorkout ? 'Neue Version bereit, aktiv nach dem Training'
+        : 'Neue Version bereit, aktiv beim nächsten Öffnen');
     }
   });
   try {

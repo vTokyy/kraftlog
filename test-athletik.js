@@ -27,7 +27,7 @@ const namen = ['neeleAn', 'pauseDelta', 'schritt1Fuer', 'coachEx',
   'periodFuer', 'periodWoche', 'rehaFuer', 'rehaAktiveGruppen', 'rehaExAktiv', 'repRangeText',
   'coachKontext', 'kraftzielUebungen', 'progressionFor', 'wochenplanTage', 'wochenplanVolumen',
   'weekStartMs', 'kwNummer', 'weeklyStats', 'rehaTutWocheSek',
-  'normalizeTplExercise', 'planImportPlaene', 'planImportAnwenden'];
+  'normalizeTplExercise', 'planImportPlaene', 'backupAnlegen', 'planImportAnwenden'];
 
 let S = null;
 const speicher = {};

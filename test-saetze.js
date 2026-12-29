@@ -148,14 +148,14 @@ const chkViel = C.wochenCheck(tageViel, { geschuetzt: ['Beine'], kraft: [{ ex: b
 const pViel = chkViel.punkte.find(p => p.art === 'viel' && p.mg === 'Bizeps');
 pruef('18 direkte Bizepssätze → Streichvorschlag', !!pViel, true);
 pruef('… genau zwei Sätze, gleichmäßig aus beiden Einheiten', pViel.zeilen.join(' | '),
-  'Dienstag, „Pull": Bizepscurl von 9 auf 8 Sätze | Donnerstag, „Pull 2": Bizepscurl von 9 auf 8 Sätze');
+  'Dienstag, „Pull“: Bizepscurl von 9 auf 8 Sätze | Donnerstag, „Pull 2“: Bizepscurl von 9 auf 8 Sätze');
 pruef('… danach an der Obergrenze', chkViel.nachher.Bizeps.direkt, 16);
 pruef('Beine im Reha-Modus: weder Streichen noch Ergänzen', chk.punkte.some(p => p.mg === 'Beine'), false);
 const pKraft = chk.punkte.find(p => p.art === 'kraft');
 pruef('Kraftziel an nur einem Tag → Hinweis auf zweite Einheit', pKraft.zeilen[0], 'Montag: Bankdrücken von 5 auf 3 Sätze');
 pruef('Die Kraftziel-Übung ist nie Streichkandidat', chk.punkte.filter(p => p.art === 'viel').every(p => p.zeilen.every(z => z.indexOf('Bankdrücken') < 0)), true);
 pruef('Trizeps ohne direkten Satz → Ergänzen bis zur Mindestdosis', (chk.punkte.find(p => p.art === 'wenig' && p.mg === 'Trizeps') || {}).zeilen.join(''),
-  'Montag, „Push": 4 Sätze Trizeps ergänzen');
+  'Montag, „Push“: 4 Sätze Trizeps ergänzen');
 const leer = C.wochenCheck([], {});
 pruef('Leerer Plan → keine Punkte', leer.punkte.length, 0);
 /* Der Brust-Tag aus der Rückfrage: 5 Bank + 3 Butterfly + 2 Schrägbank = 10 an einem Tag */

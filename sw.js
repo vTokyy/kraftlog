@@ -4,7 +4,7 @@
  * VERSION wird von build.py (--bump) synchron zu den ?v=N-Einbindungen gehalten:
  * neue Version → neuer Cache → alte Caches werden beim Aktivieren gelöscht.
  */
-const VERSION = '47';
+const VERSION = '48';
 const CACHE = 'kraftlog-v' + VERSION;
 const DATEIEN = [
   './',
@@ -22,12 +22,23 @@ const DATEIEN = [
   './apple-touch-icon.png'
 ];
 
+/* Frisch vom Server statt aus dem HTTP-Cache: GitHub Pages lässt Dateien zehn
+ * Minuten zwischenspeichern. Kommt dabei noch die alte index.html an, verweist sie
+ * auf Dateien, die in diesem Cache fehlen, und die App bliebe ohne Netz leer. Dann
+ * lieber abbrechen: Die laufende Version bleibt, der nächste Start versucht es neu. */
 self.addEventListener('install', e => {
-  e.waitUntil(
-    caches.open(CACHE)
-      .then(c => c.addAll(DATEIEN))
-      .then(() => self.skipWaiting())
-  );
+  e.waitUntil((async () => {
+    const cache = await caches.open(CACHE);
+    await cache.addAll(DATEIEN.map(d => new Request(d, { cache: 'reload' })));
+    for (const seite of ['./', './index.html']) {
+      const html = await (await cache.match(seite)).text();
+      if (!html.includes('?v=' + VERSION)) {
+        await caches.delete(CACHE);
+        throw new Error(seite + ' passt noch nicht zu Version ' + VERSION);
+      }
+    }
+    await self.skipWaiting();
+  })());
 });
 
 self.addEventListener('activate', e => {

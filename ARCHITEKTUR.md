@@ -38,19 +38,19 @@ Update-Workflow: im Quellcode-Ordner editieren → `python3 build.py all --bump`
 
 ## 3. Dateien und Module
 
-Quellcode: `~/Desktop/Kraftlog-Quellcode/` (eigenes Git-Repo).
+Quellcode: `~/Documents/00_Desktop/Kraftlog-Quellcode/` (eigenes Git-Repo).
 
 | Datei | Zeilen | Rolle |
 |---|---|---|
-| `index.html` | 67 | Gerüst: einziger Render-Container `<main id="view">`, feste Timer-Bar, Tab-Bar (5 Tabs), Bottom-Sheet, Toast/Konfetti, Rücksprung-Button, Querformat-Sperre. Lädt die Skripte mit Cache-Buster `?v=23` in fester Reihenfolge. |
-| `style.css` | 1780 | Design-Tokens als CSS-Variablen, dreifache Dark/Light-Mechanik, Safe-Area, Blur-Tab-Bar, max-width 560 px. |
+| `index.html` | 88 | Gerüst: einziger Render-Container `<main id="view">`, feste Timer-Bar, Tab-Bar (5 Tabs), Bottom-Sheet, Toast/Konfetti, Rücksprung-Button, Querformat-Sperre. Lädt die Skripte mit Cache-Buster `?v=N` in fester Reihenfolge. |
+| `style.css` | 2173 | Design-Tokens als CSS-Variablen, dreifache Dark/Light-Mechanik, Safe-Area, Blur-Tab-Bar, max-width 560 px. |
 | `exercises.js` | 128 | Statische Übungsdatenbank: **89 Übungen**, 10 Muskelgruppen, 7 Equipment-Typen. Ab v47 mit Athletik-Übungen (Sprünge, Schlitten, Halte- und Stufen-Übungen), siehe Abschnitt 9d. |
-| `icons.js` | 63 | SVG-Übungskacheln: Hintergrundfarbe = Muskelgruppe (10 Farben), Piktogramm = Equipment. |
+| `icons.js` | 106 | SVG-Übungskacheln: Hintergrundfarbe = Muskelgruppe (10 Farben), Piktogramm = Equipment. Ab v48 dazu `sym(name)`: alle Bediensymbole aus einem Satz, eine Strichstärke. |
 | `coach.js` | 1822 | Evidenzbasiertes Offline-Regelwerk: Pausen, Rep-Bereiche, Laststeigerung, **Satzzahl**, Deload, Wochenvolumen-Ziele, Reha-Modus, **4-Wochen-Periodisierung**. Jede Empfehlung trägt einen vollständigen Satzplan (kg und Wdh. je Arbeitssatz) plus Umsetzungsschritte. |
-| `charts.js` | 127 | Handgerollte SVG-Charts (`lineChart`, `barChart`), Farben nur über CSS-Variablen → Dark Mode automatisch. |
-| `timer.js` | 174 | Signal-Primitiven: Gong als Pausenende-Signal (Undertaker-Bell, MP3-Data-URI), WebAudio-Glocke als Rückfall, eingebettete WAV-Töne, Audio Session API, Vibration. |
-| `app.js` | 6178 | Die gesamte App-Engine (State, Rendering, Workout-Maschine, Import/Export, Strava, Push). |
-| `sw.js` | 68 | Service Worker: Precache (13 Dateien), cache-first, Push-Handler. |
+| `charts.js` | 257 | Handgerollte SVG-Charts (`lineChart`, `barChart`), Farben nur über CSS-Variablen → Dark Mode automatisch. |
+| `timer.js` | 210 | Signal-Primitiven: Gong als Pausenende-Signal (Undertaker-Bell, MP3-Data-URI), WebAudio-Glocke als Rückfall, eingebettete WAV-Töne, Audio Session API, Vibration, ab v48 die Tick-Flächen für Haptik auf dem iPhone. |
+| `app.js` | 6838 | Die gesamte App-Engine (State, Rendering, Workout-Maschine, Import/Export, Strava, Push). |
+| `sw.js` | 95 | Service Worker: Precache (13 Dateien), cache-first, Push-Handler. |
 | `manifest.webmanifest` | 17 | PWA-Manifest (standalone, portrait, Icons inkl. maskable). |
 | `build.py` | 129 | Build: `.app` befüllen, Single-File-Artifact bauen, `--bump` synchronisiert `?v=N` und SW-Version, CSP-Sanity-Checks. |
 | `main.applescript` | 6 | Mac-Launcher. |
@@ -198,7 +198,7 @@ Aufgerufen an drei Stellen:
 | Auslöser | Warum |
 |---|---|
 | `input` auf kg/Wdh. eines abgehakten Satzes | Wert geändert. **Ohne `render()`** — das würde beim Tippen den Fokus aus dem Feld reißen |
-| `change` (Feld verlassen) | zieht die Abzeichen nach, hier ist `render()` unschädlich |
+| `change` (Feld verlassen) und ± | ruft `satzNachziehen()` (ab v48): Das Abzeichen zieht nach 700 ms nach, frühestens wenn kein Finger liegt und kein Feld der Satzzeile offen ist |
 | `set-warmup` auf einem abgehakten Satz | Aufwärmsätze zählen nicht für PRs |
 
 Der `change`-Zweig steht **vor** dem Einstellungs-Zweig: Workout-Felder tragen
@@ -300,6 +300,79 @@ Leisten, Sheets, Räder, Tabwechsel, Wiederherstellen der Position nach Neuladen
 **Nicht geprüft:** echtes iPhone (kein Simulator auf dem Mac) — der Fehler selbst
 lässt sich nur dort nachstellen.
 
+### Haptik und Gesten (ab v48)
+
+**Haptik auf dem iPhone.** iOS-Safari kennt kein `navigator.vibrate`. Einziger Weg für eine
+Web-App ist der native Schalter `<input type="checkbox" switch>`: WebKit löst beim Umlegen
+einen Tick aus, aber nur bei einem echten Finger-Tipp (`CheckboxSwitch.cpp`: vertrauenswürdiger
+Klick plus laufende Nutzer-Geste). Ein `label.click()` aus dem Skript bleibt stumm. Der Tick
+fällt synchron in `willDispatchClick`, also **vor** unserem Klick-Handler: Baut der die Seite
+neu auf, ist der Tick schon draußen.
+
+- `Signal.haptikWeg()` entscheidet einmal beim Start: `'vibration'` (Android), `'schalter'`
+  (iPhone) oder `null`.
+- `Signal.tickFlaeche()` baut `label.tick` mit einem versteckten Schalter. Ein
+  `MutationObserver` legt sie in jeden `button[data-action]`, dessen Aktion in
+  `TICK_AKTIONEN` steht. Das muss **vor** dem Tipp passieren.
+- Der Tipp kommt deshalb **zweimal** als `click` an: erst am Label, dann am Schalter. Gezählt
+  wird der zweite. Bleibt er aus (`tickOffen`), löst ein `setTimeout(0)` die Aktion trotzdem
+  aus. Wer an der Click-Delegation etwas ändert, prüft beide Fälle.
+- Die Schalter der Einstellungen bekommen nur das Attribut `switch` und ticken von selbst.
+- Unmöglich auf dem iPhone: Tick am Pausenende, beim Halten von ±, am Pausenrad.
+- `test-bedienung.js` spielt beide Klick-Wege durch und prüft, dass jeder Knopf eine Aktion
+  und jede tickende Aktion einen Knopf hat.
+
+**Halten von ±** (`haltenStart`): 420 ms warten, dann beschleunigen. Der Klick beim Loslassen
+zählt nicht noch einmal (`haltenGerade`). `'step'` wirkt ab v48 auch auf abgehakte Sätze; das
+PR-Abzeichen zieht über `satzNachziehen()` nach, damit kein Neuaufbau das Halten unterbricht.
+Übernimmt das Scrollen den Finger (`pointercancel`), setzt `satzWertSetzen()` den Wert zurück.
+Das Ende wird zusätzlich am Knopf selbst belauscht, denn der kann beim Neuaufbau aus dem
+Dokument fallen.
+
+**Doppeltipp-Sperre:** `render()` (bei Ortswechsel), `openSheet()` und `closeSheet()` merken in
+`bildNeu`, wann ein neues Bild kam. Ein Druck binnen 450 ms auf fast dieselbe Stelle (unter
+40 px) ist ein `nachtipp`; `aktionAusloesen()` verwirft ihn in `#view` und `#sheet`. Ohne das
+startete ein doppelter Tipp auf „Fertig" gleich noch die Aktion, die im neuen Bild dort lag.
+Die Tab-Leiste und skriptgesteuerte Klicks (`isTrusted` falsch) sind ausgenommen.
+
+**Knopf bleibt unter dem Daumen:** `renderAmKnopf(el, stelle)` zeichnet neu und schiebt
+`#view.scrollTop` um das nach, was der Knopf gewandert wäre. Genutzt von „+ Satz" und
+„− Satz" (Training, Plan, Verlauf) und den Pfeilen im Plan-Editor; dort ist `stelle` der neue
+Index der Übung.
+
+**Sheet wegziehen, Wischen vom linken Rand, Finger übers Diagramm:** drei kleine Blöcke im
+selben Abschnitt. Das Rand-Wischen klickt den vorhandenen Zurück-Knopf der Ansicht, es gibt
+also keinen zweiten Rückweg mit eigener Logik.
+- Ein zweiter Finger bricht die Geste ab und räumt die Lage auf (`loesen()`, `randLoesen()`).
+  `render()` ruft `randLoesen()` ebenfalls, sonst bliebe die Seite verschoben stehen.
+- `federt` gibt `#view` nur beim Zurückfedern einen Übergang, nie beim normalen Aufbau.
+- Beim Sheet beginnt die Geste nach 8 px. So bleibt ein Tipp mit abrollendem Daumen ein Tipp.
+- Wegwischen, Danebentippen und Escape gehen über `sheetZu()`: Weicht ein `.input[id]` von
+  seinem Ausgangswert ab, kommt einmal ein Hinweis, erst der zweite Versuch schließt.
+
+**VoiceOver und Tastatur:** `namenSetzen()` läuft nach jedem Aufbau von `#view` und Sheet und
+gibt Feldern ohne eigenen Namen den Titel ihrer Zeile als `aria-label`, dazu die passende
+Beschriftung der Eingabetaste („Fertig", „Suchen"). Enter schließt in einzeiligen Feldern nur die
+Tastatur, gespeichert wird immer über den Knopf. Öffnet sich ein Sheet mit neuem Thema, geht der
+Fokus auf seinen Titel und beim Schließen zurück auf den Knopf, von dem er kam.
+
+**Höhe des Sheets:** `openSheet()` misst die alte und die neue Höhe und lässt die Oberkante
+dorthin gleiten (`sheetWuchs`). Das läuft nur, wenn schon ein Sheet offen war.
+
+**Satznamen:** `satzName(wex, si)` zählt wie die Liste, also ohne Aufwärmsätze. Pausen-Push und
+Satz-Optionen nehmen ihn beide, sonst steht auf dem Sperrbildschirm eine andere Nummer als in
+der App.
+
+**Suche:** `sucheTrifft(e, q)` gilt für die Übungen-Seite und den Picker. Jedes Wort muss
+vorkommen, egal ob in Name, Muskelgruppe oder Gerät.
+
+**Ansichtswechsel erkennt `render()` selbst:** `ortJetzt()` beschreibt, wo man ist (Tab, Unterseite,
+Datensatz). Ändert sich der Ort, setzt `render()` Richtung (`enter-vor`/`enter-zurueck`) und
+Scrollposition (`ortScroll`). Keine Aktion muss daran denken.
+
+**Entwürfe schützen** (`entwurfSchuetzen(weiter)`): Verlässt man Plan- oder Verlaufs-Editor mit
+Änderungen, fragt ein Sheet. Jeder Weg hinaus läuft da durch: Tab, Zurück, Randwischen.
+
 ### Pausenziel je Satz (ab v39)
 
 Pausen hingen bisher an der Übung. Jetzt kann jeder Satz — auch jeder
@@ -375,7 +448,7 @@ Altbestand ohne die neuen Felder).
   wochenplan: { mo|di|mi|do|fr|sa|so: templateId },        // fehlender Tag = Ruhetag
   workouts: [ { id: 'w-…', templateId|null, name, startedAt, finishedAt, notiz, stravaId?,
                 exercises: [ { exId, repMin, repMax, notiz,
-                               sets: [ { kg, reps, rpe|null, warmup, doneAt, restSec|null } ] } ] } ],
+                               sets: [ { kg, reps, rpe|null, warmup, doneAt, restSec|null, restZiel? } ] } ] } ],
   runs: [ { id: 'r-…', startedAt, distanzKm, dauerSec, notiz, stravaId? } ],
   activeWorkout: null | { …wie workout, Sätze mit done-Flag,
                           rest: null|{ startedAt, targetSec, exIdx, setIdx, signaled } },
@@ -390,18 +463,38 @@ Altbestand ohne die neuen Felder).
 Wichtige Konventionen: Pläne speichern **exakte Soll-Wiederholungen pro Satz** (keine
 Bereiche) und optional feste Gewichte pro Satz (leer = Auto-Vorbelegung vom letzten Mal);
 `warmup`-Sätze zählen nirgends als Arbeitsvolumen. `restSec` in einem gespeicherten Satz
-ist die **tatsächlich gemessene** Pause nach diesem Satz.
+ist die **tatsächlich gemessene** Pause nach diesem Satz. `restZiel` (ab v48 auch im
+gespeicherten Satz, nur wenn gesetzt) ist die Vorgabe von damals; „Übungen, Sätze und Werte
+übernehmen" braucht sie, damit die Pausen je Satz im Plan stehen bleiben.
+
+**Zwei Schreibweisen (ab v48).** Safari misst seine 5 MB am ganzen Text: Steht darin nur
+ein Zeichen außerhalb von Latin-1 (ein „Anführungszeichen" genügt), zählt jedes Zeichen
+doppelt, und es passen nur 2,6 Mio. statt 5,2 Mio. Zeichen hinein (nachgemessen in WebKit).
+Scheitert das Schreiben, schreibt der Umschlag um `localStorage` am Anfang von `app.js`
+denselben Inhalt noch einmal mit `\uXXXX` (`schmal()`). Für `JSON.parse` ist das dasselbe, auch
+ältere Versionen lesen es. Er heißt absichtlich wie das Original, damit kein Schreibweg an ihm
+vorbeigeht.
+
+**Voller Speicher (ab v48).** `save()` schluckt den Fehler, damit kein Training abbricht. Nach
+Haken und Trainingsende sieht `speicherPruefen(marke)` nach, ob die eben geschriebene Marke
+wirklich im Speicher steht (in einer der beiden Schreibweisen). Wenn nicht: Hinweis auf Start,
+Profil und Daten, der über `sicherung-oeffnen` zum Export führt. Liegt noch ein altes Backup da,
+bietet *Daten und Backup* an, es zu löschen; das halbiert den Platzbedarf.
+
+**Datumstexte (ab v48)** baut `datumText()` von Hand statt über `toLocaleDateString()`: In
+Safari war das der teuerste Teil des Verlaufs. `test-bedienung.js` vergleicht sie über fünf Jahre
+mit `Intl`.
 
 ## 6. Die fünf Tabs
 
 Reihenfolge in der Tab-Bar: **Profil · Verlauf · Start (Mitte, hervorgehoben) · Übungen · Daten**.
 
-1. **Start** — Trainings-Hub: Karte „Heute laut Wochenplan" (mit „Erledigt ✓" nach
-   absolviertem Training bzw. Ruhetag-Karte), Grid der eigenen Pläne (jede Kachel mit
-   ⋯-Menü zum Bearbeiten — Bearbeiten startet nie versehentlich ein Workout), „Freies
-   Training", „Lauf eintragen", Wochenplan-Button mit Warnungs-Badge. Untersichten:
-   Planliste (Mehrfachauswahl → Löschen/Exportieren), Plan-Editor, Wochenplan,
-   aktives Workout.
+1. **Start** — Trainings-Hub. Oben die Heute-Karte (`heuteKarte()`): laufendes Training mit
+   „Fortsetzen", sonst Plan des Tages, „Erledigt" oder Ruhetag. Darunter die Wochenleiste
+   (`wochenStreifen()`, führt zum Wochenplan samt Coach-Hinweisen), das Grid der eigenen Pläne
+   (jede Kachel mit ⋯-Menü — Bearbeiten startet nie versehentlich ein Workout), „Freies
+   Training" und „Lauf eintragen". Untersichten: Planliste (Mehrfachauswahl →
+   Löschen/Exportieren), Plan-Editor, Wochenplan, aktives Workout.
 2. **Verlauf** — chronologische Liste aus Krafttrainings **und** Läufen, monatsweise
    gruppiert, mit Dauer/Volumen/PR-Badges; Detailansicht mit Satzliste, Notizen,
    Strava-Post-Button; voller Editor (Name, Datum, Uhrzeit, einzelne Sätze).
@@ -412,10 +505,13 @@ Reihenfolge in der Tab-Bar: **Profil · Verlauf · Start (Mitte, hervorgehoben) 
 4. **Profil** — Dashboard: Kacheln (Trainings gesamt/diese Woche, Volumen und PRs der
    letzten 30 Tage, Lauf-Kilometer), Wochenvolumen-Balkenchart je Muskelgruppe (12
    ISO-Wochen, umschaltbar Sätze/Tonnage), Trainings pro Woche, letzte PRs.
-5. **Daten** — Körpergewicht (Chart mit 7-Tage-Trend, BMI), Design & Signale (Theme,
-   Ton, Benachrichtigung, Hintergrund-Signal, Vibration), Coach-Schalter (+
-   Klassik-Parameter wenn aus), Schalter „Neele-Modus" (Abschnitt 9c), Strava, Pausen-Push, Datenverwaltung (JSON-Export/
-   -Import, Strong-Import, Backup wiederherstellen, alles löschen).
+5. **Daten** — Körpergewicht (Chart mit 7-Tage-Trend, BMI) und Größe, darunter fünf
+   Unterseiten (`datenSub`, `DATEN_SEITEN`): *Darstellung und Signale* (Design, Goku, Haptik,
+   Ton, Benachrichtigung, Signal bei gesperrtem Handy) · *Coach und Training* (Coach-Schalter
+   samt Klassik-Parametern, Neele-Modus) · *Reha-Modus* (im Neele-Modus ausgeblendet) ·
+   *Strava und Pausen-Push* (`datenVerbindungenHtml()`, hier gehören auch weitere
+   Worker-Funktionen hin) · *Daten und Backup* (JSON-Export/-Import, Strong-Import, Backup
+   wiederherstellen, alles löschen).
 
 ## 7. Workout-Maschine und Pausen-Timer
 
@@ -456,7 +552,9 @@ Reihenfolge in der Tab-Bar: **Profil · Verlauf · Start (Mitte, hervorgehoben) 
   zurück, wird die Dauer auf dessen Zeitpunkt gedeckelt (liegengelassene Trainings).
   Danach ggf. Auto-Post zu Strava und **Plan-Abgleich**: weicht das Training vom Plan
   ab, fragt die App „Plan aktualisieren?" — Optionen: Original behalten / nur Werte
-  übernehmen / (bei Struktur-Abweichung zusätzlich) Struktur und Werte übernehmen.
+  übernehmen / (bei Struktur-Abweichung zusätzlich) Struktur und Werte übernehmen. Ab v48 ist
+  „Plan so lassen" der betonte Knopf, sobald etwas ausgelassen wurde: Übernehmen würde es aus
+  dem Plan streichen.
 - **Minimieren:** Das laufende Training lässt sich verlassen (ganze App nutzbar);
   ein schwebender „‹ Zurück zum Training"-Button mit Live-Dauer bleibt sichtbar.
   Nach App-Neustart: Fortsetzen-Dialog.
@@ -1051,6 +1149,8 @@ rechnet nur mit der direkten Zahl** — die Anzeige ist zum Selbst-Justieren da.
   und Textarea-Fallback; Erinnerung nach 7 Tagen ohne Export. Import validiert Schema,
   lehnt neuere Versionen ab und legt **vorher automatisch ein Backup** an
   (`kraftlog-backup`); „Backup wiederherstellen" tauscht Stand und Backup (= Undo).
+  `backupAnlegen()` meldet `false`, wenn dafür kein Platz ist: Import und Plan-Import sagen
+  das dazu, „Backup wiederherstellen" bricht ab, statt den jetzigen Stand zu verlieren.
 - **Pläne-Sharing:** eigenes Dateiformat `typ: 'kraftlog-plaene'` (ausgewählte Pläne +
   referenzierte eigene Übungen); beim Import werden Übungen per Namensgleichheit
   remappt.
@@ -1130,11 +1230,14 @@ Dashboard-Copy-Paste (ohne wrangler/Durable Objects); `worker/` ist die Obermeng
 
 ## 14. Service Worker, Caching, Build
 
-- **sw.js:** `VERSION` (aktuell '45') wird von `build.py --bump` synchron zu den
+- **sw.js:** `VERSION` (aktuell '48') wird von `build.py --bump` synchron zu den
   `?v=N`-Einbindungen gehalten. Precache von 13 Dateien, Strategie strikt cache-first,
   Navigations-Fallback auf `index.html`; neue Version → neuer Cache-Name → alte Caches
   werden beim Aktivieren gelöscht. Dazu `push`- und `notificationclick`-Handler
-  (App fokussieren oder öffnen).
+  (App fokussieren oder öffnen). Der Precache holt alles mit `cache: 'reload'` am
+  HTTP-Cache vorbei und prüft, dass `index.html` schon zur neuen `VERSION` gehört;
+  sonst bricht die Installation ab und die alte Version bleibt vollständig nutzbar
+  (GitHub Pages liefert bis zu zehn Minuten nach dem Push noch alte Dateien).
 - **build.py:** `app` kopiert die 13 App-Dateien ins Mac-Bundle; `artifact` baut die
   Single-File-Variante mit Sanity-Checks (genau 1 CSS + 6 JS inline, kein literales
   `</script>`, keine externen Ressourcen-URLs außer einer Whitelist reiner

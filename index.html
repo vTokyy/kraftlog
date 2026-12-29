@@ -11,10 +11,10 @@
        eigenen Worker (*.workers.dev). Gilt nur für die gehostete Version;
        build.py entfernt den Tag für Mac-Bundle und Single-File-Variante. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self' https://*.workers.dev; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'self'; object-src 'none'">
-  <title>Kraftlog — Krafttraining-Tracker</title>
+  <title>Kraftlog – Krafttraining-Tracker</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="apple-touch-icon.png">
-  <link rel="stylesheet" href="style.css?v=47">
+  <link rel="stylesheet" href="style.css?v=48">
 </head>
 <body>
   <div id="app">
@@ -33,14 +33,14 @@
         <!-- Der Countdown ist selbst die Schaltflaeche: Tippen aendert das
              Pausenziel. Bisher liess sich die Pause nur verlaengern (+30 s),
              ein eigener Wert war nur ueber den Umweg Uebungen-Tab erreichbar. -->
-        <button id="timer-text" data-action="rest-ziel" aria-label="Pausenziel aendern"></button>
-        <button class="btn btn-small" data-action="rest-minus" aria-label="Pause 10 Sekunden kürzer">−10 s</button>
-        <button class="btn btn-small" data-action="rest-plus" aria-label="Pause 30 Sekunden länger">+30 s</button>
-        <button class="btn btn-small" data-action="rest-skip">Skip</button>
+        <button id="timer-text" data-action="rest-ziel" aria-label="Pausenziel ändern"></button>
+        <button class="timer-rund" data-action="rest-minus" aria-label="Pause 10 Sekunden kürzer">−10</button>
+        <button class="timer-rund" data-action="rest-plus" aria-label="Pause 30 Sekunden länger">+30</button>
+        <button class="timer-rund" data-action="rest-skip" aria-label="Pause abbrechen"><svg class="sym" viewBox="0 0 24 24" aria-hidden="true"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></svg></button>
         <button class="btn btn-small btn-primary" data-action="rest-done">Los!</button>
       </div>
       <div class="timer-idle">
-        <button class="btn btn-soft btn-block timer-idle-btn" data-action="rest-frei">
+        <button class="timer-idle-btn" data-action="rest-frei">
           <svg class="ti-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="13.5" r="7.5"/><path d="M12 10v3.5l2.5 1.5M9.5 2.5h5M19 6.5l1.5-1.5"/></svg>
           <span>Pause starten</span>
           <span class="timer-idle-dauer" id="timer-idle-dauer"></span>
@@ -48,16 +48,15 @@
       </div>
     </div></div>
 
-    <nav id="tabbar">
+    <nav id="tabbar" aria-label="Hauptbereiche">
       <button class="tab" data-action="tab" data-tab="profil">
         <svg class="t-icon" viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.6"/><path d="M4.5 19.5c1.2-3.4 4-5.1 7.5-5.1s6.3 1.7 7.5 5.1"/></svg>
         <span class="t-label">Profil</span></button>
       <button class="tab" data-action="tab" data-tab="verlauf">
         <svg class="t-icon" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2.5"/></svg>
         <span class="t-label">Verlauf</span></button>
-      <button class="tab tab-start active" data-action="tab" data-tab="start">
-        <span class="start-circle"><svg viewBox="0 0 24 24"><path d="M9.2 7.2l7.6 4.8-7.6 4.8z"/></svg></span>
-        <span class="t-label">Start</span></button>
+      <button class="tab tab-start active" data-action="tab" data-tab="start" aria-label="Training">
+        <span class="start-circle"><svg viewBox="0 0 24 24"><path fill="currentColor" d="M8.6 6.1c0-.9 1-1.5 1.8-1l8.7 5.9c.7.5.7 1.5 0 2l-8.7 5.9c-.8.5-1.8-.1-1.8-1z"/></svg></span></button>
       <button class="tab" data-action="tab" data-tab="uebungen">
         <svg class="t-icon" viewBox="0 0 24 24"><path d="M7 7.5v9M17 7.5v9M7 12h10M3.5 9.5v5M20.5 9.5v5"/></svg>
         <span class="t-label">Übungen</span></button>
@@ -70,20 +69,20 @@
   <!-- Bottom-Sheet-Modal -->
   <div id="sheet" class="hidden">
     <div id="sheet-backdrop" data-action="sheet-close"></div>
-    <div id="sheet-panel"><div id="sheet-content"></div></div>
+    <div id="sheet-panel" role="dialog" aria-modal="true"><div id="sheet-content"></div></div>
   </div>
 
-  <div id="toast"></div>
+  <div id="toast" role="status" aria-live="polite"></div>
   <div id="confetti"></div>
   <div id="chart-tip" class="hidden"></div>
   <button id="wo-ruecksprung" class="hidden" data-action="wo-zurueck"></button>
-  <div id="quer-hinweis">Kraftlog ist fürs Hochformat gemacht —<br>bitte dreh dein Handy zurück.</div>
+  <div id="quer-hinweis">Kraftlog ist fürs Hochformat gemacht.<br>Bitte dreh dein Handy zurück.</div>
 
-  <script src="exercises.js?v=47"></script>
-  <script src="icons.js?v=47"></script>
-  <script src="coach.js?v=47"></script>
-  <script src="charts.js?v=47"></script>
-  <script src="timer.js?v=47"></script>
-  <script src="app.js?v=47"></script>
+  <script src="exercises.js?v=48"></script>
+  <script src="icons.js?v=48"></script>
+  <script src="coach.js?v=48"></script>
+  <script src="charts.js?v=48"></script>
+  <script src="timer.js?v=48"></script>
+  <script src="app.js?v=48"></script>
 </body>
 </html>

@@ -3,9 +3,9 @@ name: Kraftlog
 description: Krafttraining- und Lauf-Tracker als Vanilla-PWA im Apple-nativen Look, deutsch, offline-first, Hochformat.
 colors:
   bg: "#f2f2f7"
-  bg-elev: "rgba(249,249,251,0.80)"
+  glas: "rgba(255,255,255,0.74)"
   card: "#ffffff"
-  card-2: "#e8e8ee"
+  card-2: "#ededf2"
   text: "#1d1d1f"
   text-2: "#636368"
   sep: "rgba(60,60,67,0.24)"
@@ -26,10 +26,10 @@ colors:
   orange-soft: "rgba(255,149,0,0.14)"
   gold: "#ffcc00"
   gold-ink: "#4a3800"
-  bg-dark: "#1c1c1e"
-  bg-elev-dark: "rgba(28,28,30,0.78)"
-  card-dark: "#2c2c2e"
-  card-2-dark: "#3a3a3c"
+  bg-dark: "#000000"
+  glas-dark: "rgba(44,44,46,0.72)"
+  card-dark: "#1c1c1e"
+  card-2-dark: "#2c2c2e"
   text-dark: "#f5f5f7"
   text-2-dark: "#a8a8ad"
   sep-dark: "rgba(84,84,88,0.65)"
@@ -45,26 +45,26 @@ colors:
 typography:
   display:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
-    fontSize: "30px"
-    fontWeight: 800
-    lineHeight: 1.12
-    letterSpacing: "-0.5px"
+    fontSize: "34px"
+    fontWeight: 700
+    lineHeight: 1.1
+    letterSpacing: "-0.8px"
   headline:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
     fontSize: "24px"
-    fontWeight: 800
+    fontWeight: 700
     lineHeight: 1.2
     letterSpacing: "-0.4px"
   title:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
-    fontSize: "20px"
-    fontWeight: 800
-    lineHeight: 1.25
-    letterSpacing: "-0.35px"
+    fontSize: "22px"
+    fontWeight: 700
+    lineHeight: 1.22
+    letterSpacing: "-0.45px"
   metric:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
     fontSize: "24px"
-    fontWeight: 800
+    fontWeight: 700
     lineHeight: 1.1
     letterSpacing: "-0.5px"
   body:
@@ -105,10 +105,10 @@ typography:
     letterSpacing: "0.5px"
   timer:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
-    fontSize: "22px"
-    fontWeight: 800
-    lineHeight: 1.15
-    letterSpacing: "-0.4px"
+    fontSize: "24px"
+    fontWeight: 700
+    lineHeight: 1.05
+    letterSpacing: "-0.6px"
   dense:
     fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', sans-serif"
     fontSize: "14px"
@@ -116,16 +116,12 @@ typography:
     lineHeight: 1.3
     letterSpacing: "-0.05px"
 rounded:
-  hair: "2px"
-  handle: "3px"
-  track: "5px"
-  micro: "4px"
-  xs: "6px"
-  sm: "8px"
-  md: "10px"
-  lg: "12px"
-  xl: "14px"
-  sheet: "18px"
+  xs: "7px"
+  sm: "10px"
+  md: "12px"
+  lg: "16px"
+  xl: "20px"
+  sheet: "30px"
   pill: "999px"
 spacing:
   xs: "4px"
@@ -140,25 +136,25 @@ components:
   button-primary:
     backgroundColor: "{colors.blue}"
     textColor: "#ffffff"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.pill}"
     padding: "12px 16px"
     height: "48px"
   button-secondary:
-    backgroundColor: "{colors.card-2}"
+    backgroundColor: "{colors.card}"
     textColor: "{colors.text}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.pill}"
     padding: "12px 16px"
     height: "48px"
   button-soft:
     backgroundColor: "{colors.blue-soft}"
     textColor: "{colors.blue}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.pill}"
     padding: "12px 16px"
     height: "48px"
   button-danger:
     backgroundColor: "{colors.red-soft}"
     textColor: "{colors.red}"
-    rounded: "{rounded.lg}"
+    rounded: "{rounded.pill}"
     padding: "12px 16px"
     height: "48px"
   card:
@@ -189,13 +185,13 @@ components:
     textColor: "{colors.text-2}"
     rounded: "{rounded.pill}"
     padding: "7px 13px"
-    height: "34px"
+    height: "44px"
   chip-active:
     backgroundColor: "{colors.blue}"
     textColor: "#ffffff"
     rounded: "{rounded.pill}"
     padding: "7px 13px"
-    height: "34px"
+    height: "44px"
   tag:
     backgroundColor: "{colors.card-2}"
     textColor: "{colors.text-2}"
@@ -207,9 +203,10 @@ components:
     rounded: "{rounded.xs}"
     padding: "2px 6px"
   tabbar:
-    backgroundColor: "{colors.bg-elev}"
+    backgroundColor: "{colors.glas}"
     textColor: "{colors.text-2}"
-    height: "54px"
+    rounded: "{rounded.pill}"
+    height: "60px"
   sheet-panel:
     backgroundColor: "{colors.bg}"
     textColor: "{colors.text}"
@@ -219,7 +216,7 @@ components:
 
 # Design System: Kraftlog
 
-> Beschreibt den Stand **nach** der Design-Überarbeitung. Alle Werte sind aus
+> Beschreibt den Stand ab **v48**. Alle Werte sind aus
 > `style.css` und `charts.js` abgelesen, nicht gewünscht.
 >
 > DESIGN.md ist Dokumentation, kein App-Asset: sie gehört **nicht** in die
@@ -249,7 +246,7 @@ Sortiermerkmal funktionieren, nicht als Ausdruck.
 
 **Key Characteristics:**
 - Apple-nativ als Bedienbarkeitsentscheidung, nicht als Zitat
-- Flächen sind flach; Schatten trägt nur, was wirklich schwebt
+- Drei Ebenen, eine Lichtquelle: Karte, Glas, Sheet
 - Dark/Light vollautomatisch, dreifach steuerbar (System · erzwungen hell · erzwungen dunkel)
 - Keine Emojis in der UI — ausschließlich Inline-SVG
 - Nur Hochformat, max. 560 px Inhaltsbreite, immer einspaltig
@@ -283,12 +280,13 @@ ist er der ganze Unterschied.
 - **Kraftlog-Blau** (Fläche hell `#0071e3` / dunkel `#0a84ff`, Tinte hell `#005cbf` /
   dunkel `#57abff`): die einzige Interaktionsfarbe. Aktiver Tab, Start-Kreis,
   primärer Button, Links, Fokusring, Timer-Fortschritt, Chart-Linien, aktiver
-  Filter-Chip, Marker des nächsten offenen Satzes.
+  Filter-Chip. Dazu, was gerade dran ist: der nächste offene Satz, heute im Wochenplan,
+  die laufende Reha-Stufe.
 
 ### Secondary
 - **Erledigt-Grün** (`#34c759` / `#30d158`, Tinte `#1e7a33` / `#30d158`): Zustand
   „abgeschlossen". Abgehakte Satzzeile, Haken-Button, „Fertig", Pause-vorbei,
-  Lauf-Tag, Volumen im Zielbereich, eingeschalteter Schalter.
+  Volumen im Zielbereich, eingeschalteter Schalter.
 - **Warn-Orange** (`#ff9500` / `#ff9f0a`, Tinte `#8f5100` / `#ff9f0a`): „stimmt so
   nicht ganz, ist aber nicht kaputt". Aufwärmsatz, Progression „halten",
   Übungs-Hinweis, Warnbanner, 7-Tage-Trendlinie, zu wenig Volumen.
@@ -300,10 +298,14 @@ ist er der ganze Unterschied.
   Bestleistungen — PR-Badge, PR-Toast, PR-Punkt im Chart.
 
 ### Neutral
-- **Seitenfond** (`#f2f2f7` / `#1c1c1e`) · **Kartenfläche** (`#ffffff` / `#2c2c2e`) ·
-  **Steuerfläche** (`#e8e8ee` / `#3a3a3c`) für vertiefte Elemente.
-- **Bar-Material** (`rgba(249,249,251,0.80)` / `rgba(28,28,30,0.78)`): nur hinter
-  `backdrop-filter: blur(24px) saturate(1.6)`.
+- **Seitenfond** (`#f2f2f7` / `#000000`) · **Kartenfläche** (`#ffffff` / `#1c1c1e`) ·
+  **Steuerfläche** (`#ededf2` / `#2c2c2e`) für vertiefte Elemente. Das sind Apples
+  Stufen für gruppierte Listen. Im Sheet rücken im Dunkeln alle drei eine Stufe auf:
+  Höhe ist dort Helligkeit, nicht Schatten.
+- **Trog** (`--trog`, durchscheinendes Grau, im Neele-Design Pink): Grund der
+  Segment-Umschalter. Durchscheinend, damit er auf Karte und Seitenfond gleich wirkt.
+- **Glas** (`--glas`, `rgba(255,255,255,0.74)` / `rgba(44,44,46,0.72)`): nur hinter
+  `backdrop-filter: blur(26px) saturate(1.8)` und immer mit `--glas-kante`.
 - **Primärtext** (`#1d1d1f` / `#f5f5f7`) · **Sekundärtext** (`#636368` / `#a8a8ad`).
 - **Trennlinie** (`rgba(60,60,67,0.24)` / `rgba(84,84,88,0.65)`) für Haarlinien;
   **Gitterlinie** (`rgba(60,60,67,0.13)` / `rgba(120,120,128,0.32)`), eine Stufe
@@ -351,9 +353,10 @@ Dunkel gibt es das Neele-Design nicht. Die Auswahl „Design" in Daten ruht, sol
 Modus an ist, und gilt danach wieder.
 
 ### Named Rules
-**Die Ein-Stimmen-Regel.** Blau ist die einzige Farbe, die „tipp mich" sagt. Grün,
-Orange, Rot und Gold sind Zustandsmeldungen und nie anklickbar — mit der einzigen
-bewussten Ausnahme des grünen „Fertig"-Buttons.
+**Die Ein-Stimmen-Regel.** Blau ist die einzige Farbe, die „hier weiter" sagt: Tipp mich,
+oder das ist jetzt dran. Grün, Orange, Rot und Gold sind Zustandsmeldungen und nie
+anklickbar — mit der einzigen bewussten Ausnahme des grünen „Fertig"-Buttons. Kennzahlen
+sind weder das eine noch das andere und stehen immer in Textfarbe.
 
 **Die Tinten-Regel.** Text nimmt nie die Füllvariante einer Rolle. `--green` gehört
 auf eine Fläche, `--green-ink` in einen Satz. Wer das vertauscht, baut 2:1-Kontrast.
@@ -375,28 +378,27 @@ Familie. Auf dem iPhone ist das SF Pro — die App liest sich als Teil des Gerä
 Laufweite und Durchschuss, nicht aus der Formensprache.
 
 ### Hierarchy
-Zehn Rollen, vier Gewichte (400 · 600 · 700 · 800), neun Größen. Nichts dazwischen.
+Drei Gewichte: 400 · 600 · 700. Versalien gibt es nicht mehr.
 
-- **Display** (800, 30 px, `-0.5px`, 1.12): Seitentitel der fünf Tabs, mit Unterzeile.
-- **Headline** (800, 24 px, `-0.4px`, 1.2): Detailansichten — Übung, Training, Editor.
-- **Title** (800, 20 px, `-0.35px`, 1.25): Sheet-Titel, Name des laufenden Trainings.
-- **Metric** (800, 24 px, `-0.5px`, proportional): KPI-Zahlen in Stat-Kacheln.
+- **Display** (700, 34 px, `-0.8px`, 1.1): Seitentitel der fünf Tabs, wie Apples großer Titel.
+- **Hero** (700, 28 px, `-0.6px`): Name des heutigen Trainings auf der Startseite.
+- **Headline** (700, 24 px, `-0.4px`, 1.2): Detailansichten — Übung, Training, Editor.
+- **Title** (700, 22 px, `-0.45px`, 1.22): Sheet-Titel.
+- **Abschnitt** (700, 20 px, `-0.4px`): Zwischenüberschriften, normale Schreibweise.
+- **Metric** (700, 24 px, `-0.5px`, proportional): KPI-Zahlen in Stat-Kacheln.
 - **Body** (400, 17 px, `-0.2px`, 1.45): Fließtext, Buttons, Eingabefelder.
-- **Row** (600, 16 px, `-0.15px`): Titelzeile in Listeneinträgen, Plan-Kacheln.
-- **Control** (600, 15 px, `-0.1px`): kleine Buttons, Chips, Links, Sub-Zeilen.
+- **Row** (600, 16 px, `-0.15px`): Titelzeile in Listeneinträgen.
+- **Control** (600, 15 px, `-0.1px`): kleine Buttons, Chips, Links.
 - **Caption** (400, 13 px, `0`): Metadaten, Hilfstexte, Unterzeilen.
-- **Micro** (600, 12 px, `+0.1px`): Tags, Chart-Achsen, Timer-Unterzeile.
-- **Label** (700, 11 px, `+0.5px`, Versalien): Abschnitts- und Spaltenüberschriften.
+- **Micro** (600, 12 px): Tags, Chart-Achsen, Spaltenköpfe. **Tab** (600, 11 px).
 
 ### Named Rules
-**Die Kein-Überschwingen-Regel.** Bewegung kommt zur Ruhe, sie federt nicht.
-Überschwingen gehört zu Gesten, die selbst Schwung tragen — einem Wisch, einem
-geworfenen Element. Nichts in Kraftlog wird geworfen, also gibt es keine
-Federkurve. Der Rekord-Moment feiert über Gold, Konfetti und Abzeichen, nicht
+**Die Kein-Überschwingen-Regel.** Bewegung kommt zur Ruhe, sie federt nicht —
+auch nicht nach einem Wisch: Das Sheet fährt auf derselben Kurve zurück oder hinaus. Der Rekord-Moment feiert über Gold, Konfetti und Abzeichen, nicht
 über einen hüpfenden Hinweis.
 
-**Die Laufweiten-Regel.** Tracking ist größenabhängig, nie fix: −0,5 px bei 30 px,
-−0,2 px bei 17 px, **+0,5 px bei 11 px**. Große Schrift wirkt sonst auseinander-
+**Die Laufweiten-Regel.** Tracking ist größenabhängig, nie fix: −0,8 px bei 34 px,
+−0,2 px bei 17 px, **0 bis 13 px**. Große Schrift wirkt sonst auseinander-
 gefallen, kleine zusammengeklebt.
 
 **Die Tabellenziffern-Regel.** `tabular-nums` überall, wo Ziffern sich **live ändern**
@@ -419,12 +421,27 @@ plus `--tap: 44px` als Mindestgröße jedes Bedienelements. Für Abstände im er
 HTML gibt es fünf Hilfsklassen (`.mt-s` … `.mb-m`); Ausnahmen bekommen eine benannte
 Komponentenklasse statt eines Inline-Styles.
 
-**Ränder.** `#view` hat 16 px seitlich, `calc(18px + env(safe-area-inset-top))` oben
-und `calc(150px + env(safe-area-inset-bottom))` unten. Die 150 px sind der reservierte
-Platz für Tab-Bar plus Pausen-Leiste — so verdeckt die Leiste nie den letzten Satz.
+**Ränder.** `#view` hat 16 px seitlich. Unten sind zwei Leistenhöhen (`--leiste-h`),
+der Abstand der Tab-Leiste (`--leiste-unten`) und 40 px reserviert: Tab-Leiste plus
+Pausen-Leiste verdecken so nie den letzten Satz. `#app::after` blendet den Inhalt
+unter den Leisten in den Fond aus.
 
-**Breakpoints.** Nur zwei, beide funktional: ab `480px` bekommt die Satzzeile breitere
-Spalten; ab `561px` wächst der obere Seitenrand auf 28 px.
+**Eine Kante.** Überschriften, Karten, Hinweise und der erste Filter-Chip beginnen alle bei
+16 px, der Text in Karten 16 px weiter innen. Knöpfe ohne Fläche („+ Satz") rücken um ihren
+Innenabstand nach links, damit das Zeichen auf der Textkante sitzt und nicht der Rand.
+
+**Breakpoints.** Vier, alle funktional: ab `480px` bekommt die Satzzeile breitere
+Spalten, ab `561px` wächst der obere Seitenrand auf 28 px. Bis `389px` werden die
+Stepper schmaler. Bis `359px` gilt **„die Zahl geht vor"**: Stepper und Kacheln im
+Plan-Editor entfallen, lange Übungsnamen trennen sich. 320 px ist kein altes Gerät,
+sondern der iOS-Anzeigezoom „Größerer Text" auf jedem normalen iPhone.
+
+**Meta-Zeilen** (`.meta-row`) trennen mit einem Mittelpunkt. Er steht vor jedem Eintrag;
+am Zeilenanfang schneidet ihn der Rand weg, so steht nach einem Umbruch keiner allein.
+
+**Umbrüche.** Zahl und Einheit bleiben zusammen (`\u00a0`): `zaehl()` für „3 Sätze" samt
+Einzahl, `escMass()` für Coach-Sätze, `escFest()` für kurze Vorgaben in schmalen Feldern.
+Umbrechen darf eine Zeile nur zwischen zwei Aussagen.
 
 **Feste Ebenen.** Tab-Bar `40` · Pausen-Leiste `39` · Workout-Kopf `30` ·
 Rücksprung `45` · Sheet `60` · Chart-Tooltip `70` · Konfetti `75` · Toast `80` ·
@@ -435,55 +452,95 @@ vollflächige Hinweisebene über die App.
 
 ## Elevation & Depth
 
-**Der Inhalt ist flach.** Karten, Listen, Kacheln und Einstellungszeilen tragen
-keinen Schatten — sie trennen sich durch Tonwert (Karte gegen Fond) und Haarlinie.
-Das ist keine Stilentscheidung, sondern eine Konsistenzentscheidung: im Dunkelmodus
-war der Schatten gegen `#1c1c1e` ohnehin unsichtbar, dort trug immer schon der
-Helligkeitssprung. Jetzt gilt in beiden Modi dasselbe Prinzip.
+**Drei Ebenen, eine Lichtquelle von oben.** Mehr gibt es nicht.
 
-### Shadow Vocabulary
-- **Lifted** (`--shadow-lg`, hell `0 2px 8px rgba(0,0,0,0.08), 0 16px 48px rgba(0,0,0,0.14)`;
-  dunkel `0 2px 8px rgba(0,0,0,0.4), 0 16px 48px rgba(0,0,0,0.55)`): **nur** für
-  Ebenen, die wirklich über dem Inhalt schweben — Bottom-Sheet, Toast,
-  Chart-Tooltip, Start-Kreis der Tab-Bar, Rücksprung-Button.
-- **Material** (`backdrop-filter: blur(24px) saturate(1.6)` über halbdeckender
-  Fondfarbe): Tab-Bar, Pausen-Leiste, Workout-Kopf. Die einzige Stelle, an der Tiefe
-  echt entsteht statt gemalt zu werden.
+| Ebene | Was | Hell | Dunkel |
+|---|---|---|---|
+| **1 Karte** | Karten, Listen, Chips, sekundäre Knöpfe | `--shadow-1`: 1 px Kontakt plus weicher, nach innen gezogener Schlagschatten | `--licht`: 0,5 px Lichtkante oben, kein Schatten |
+| **2 Glas** | Tab-Leiste, Pausen-Leiste, Rücksprung, Meldung | `--glas` + Blur, `--glas-kante`, `--shadow-2`; Knöpfe darauf `--glas-2` | gleich, dunkleres Material |
+| **3 Sheet** | Bottom-Sheet, Chart-Tooltip | `--shadow-lg` | Flächen eine Stufe heller |
 
 ### Named Rules
-**Die Schwebe-Regel.** Ein Schatten bedeutet: das hier liegt über dem Inhalt und
-verdeckt ihn. Alles andere ist flach. Es gibt genau fünf schwebende Elemente.
+**Die Kaum-merklich-Regel.** Den Schatten der Ebene 1 soll man nicht sehen, sondern
+nur vermissen, wenn er fehlt. Wer ihn beim Hinsehen bemerkt, hat ihn zu stark gemacht.
 
-**Die Kein-Rahmen-Regel.** Kontur ist Haarlinie oder gar nichts. Sekundäre Buttons
-und Eingabefelder tragen einen 1-px-Innenring (`inset 0 0 0 1px var(--sep)`), damit
-sie auf Karte *und* auf Fond als Bedienelement lesbar bleiben.
+**Die Nichts-in-der-Karte-Regel.** Was in einer Karte liegt, trägt keinen eigenen
+Schatten. Es trennt sich über Tonwert (`--card-2`) oder Haarlinie. Keine Karte in der Karte.
+
+**Die Verlaufs-Regel.** Gefüllte Knöpfe laufen um rund 10 % ins Dunklere, nie ins
+Hellere: Weißer Text bleibt so an jeder Stelle über 4,5:1.
+
+**Die Kein-Rahmen-Regel.** Kontur ist Haarlinie oder gar nichts.
 
 ## Shapes
 
-Weiche, durchgehend runde Ecken. Radien-Leiter nach Elementgröße: 2 px (Fortschritts-
-balken), 4 px (Balkenkappe im Chart), 6 px (Tag, PR-Badge), 8 px (Zahlenfeld,
-Stepper), 10 px (quadratische Knöpfe, kleine Buttons), 12 px (Buttons,
-Eingabefelder), **14 px als Systemradius** für jede Karte und Listengruppe, 18 px für
-die Oberkanten des Sheets, `999px` für Chips, Toast, Progressions-Chip und Schalter.
+Weiche, konzentrische Ecken. Radien-Leiter von innen nach außen: 7 px (Tag, PR-Badge) ·
+10 px (Zahlenfeld) · 12 px (Kachel, Satzzeile) · 16 px (Eingabefeld, Hinweis) · **20 px als
+Systemradius** für Karten und Listengruppen · 30 px Oberkanten des Sheets · Kapsel für
+Knöpfe, Chips, Leisten, Schalter, Meldung.
 
-Der einzige Kreis ist der blaue Start-Knopf: 42 px, 16 px aus der Leiste gehoben,
-3 px Rand in der Fondfarbe als optischer Freisteller.
+Kreise sind runde Symbolknöpfe (`.rund-btn`, `.icon-btn`, `.timer-rund`), der Satz-Haken
+und der Start-Knopf in der Tab-Leiste (48 px).
+
+## Haptik und Gesten
+
+Ein Tick heißt immer dasselbe: **„Das hat etwas bewirkt."** Er kommt bei Haken, Werten,
+Auswahlen, Schaltern und beim Abschließen — nie beim Blättern, Öffnen oder Abbrechen
+(`TICK_AKTIONEN` in `app.js`). Abschaltbar unter Daten → Darstellung und Signale → Haptik.
+
+- **iPhone:** Safari kennt kein `navigator.vibrate`. Der einzige Weg ist der native
+  Schalter `<input type="checkbox" switch>`, der beim Umlegen durch einen echten Finger
+  tickt. `Signal.tickFlaeche()` legt so einen unsichtbar in jeden Knopf, der ticken soll.
+  Grenzen: eine Stärke, ein Tick je Tipp. Pausenende, Halten und Scrollen bleiben still,
+  und in den iOS-Einstellungen muss „Systemhaptik" an sein.
+- **Android:** `navigator.vibrate(8)`, auch beim Halten.
+
+| Geste | Wirkung |
+|---|---|
+| ± halten | zählt nach 0,42 s weiter und wird schneller |
+| Sheet nach unten ziehen | hängt am Finger, schließt nach Weg oder Schwung |
+| vom linken Rand wischen | drückt den Zurück-Knopf der Ansicht — kein zweiter Rückweg |
+| über ein Diagramm fahren | der nächste Punkt meldet sich |
+| aktiven Tab nochmal tippen | nach oben |
+
+**Die Entwurfs-Regel.** Wer einen Editor mit Änderungen verlässt, egal auf welchem Weg,
+wird gefragt. Ohne Änderung nie. Ein Sheet mit ungespeichertem Feld warnt beim Wegwischen
+einmal, das zweite Mal schließt es.
+
+**Die Doppeltipp-Regel.** Ein zweiter Tipp auf dieselbe Stelle, kurz nachdem dort ein neues
+Bild erschienen ist, galt dem alten Bild und zählt nicht.
+
+**Die Daumen-Regel.** Ein Knopf, den man mehrmals hintereinander tippt, bleibt liegen. Kommt
+durch „+ Satz" eine Zeile dazu oder wandert eine Übung im Plan nach oben, rollt die Ansicht
+mit, statt den Knopf unter dem Daumen wegzuschieben.
+
+**Die Rückweg-Regel.** Vorwärts kommt die Seite von rechts, zurück von links, und die
+Liste steht wieder da, wo man sie verlassen hat.
 
 ## Components
 
 ### Buttons
-- **Shape:** 12 px Radius, `min-height: 48px`. Kleine Variante: `min-height: 44px`
+- **Shape:** Kapsel, `min-height: 50px`. Kleine Variante: `min-height: 44px`
   (schmaler, nie flacher).
-- **Sekundär (Standard):** Kartenfläche mit 1-px-Innenring in `--sep`.
+- **Sekundär (Standard):** Kartenfläche auf Ebene 1.
 - **Primary:** `--blue-solid`, weißer Text. **Green:** `--green-solid`, weißer Text,
-  genau eine Verwendung („Fertig"). **Soft:** `blue-soft` + `blue-ink`.
-  **Danger:** `red-soft` + `red-ink` — nie gefüllt rot.
-- **Zustand:** `:active` → `scale(0.98)` + Deckkraft 0,8 über 120 ms. Kein Hover.
+  nur fürs Beenden des Trainings („Fertig", „Speichern und beenden").
+  **Soft:** `blue-soft` + `blue-ink`. **Danger:** `red-soft` + `red-ink` — nie gefüllt rot.
+- **Ausgegraut** (`disabled`, 40 %), solange nichts da ist, worauf der Knopf wirken könnte
+  (Mehrfachauswahl ohne Auswahl). Ein Knopf, der nur eine Fehlermeldung auslöst, ist keiner.
+- **Zustand:** `:active` → Verkleinern um 2 bis 6 % je nach Größe über 120 ms. Kein Hover.
   `:focus-visible` → 2 px `--blue-ink` mit 2 px Offset.
+- **Welcher Knopf ist blau?** Der, den man meistens will — und nie einer, der etwas
+  wegnimmt. Beispiel: Nach einem verkürzten Training ist „Plan so lassen" betont,
+  weil „übernehmen" die ausgelassenen Übungen aus dem Plan streichen würde.
+
+### Menüs
+Aktionslisten im Sheet (`menueHtml`) sind gruppierte Listen mit Symbol: erst das Häufige,
+dann das Strukturelle, zuletzt allein und rot das Löschen. Keine Stapel aus Knöpfen.
 
 ### Gruppierte Listen (Signature)
 Aufeinanderfolgende `.li-item`, `.setting-row` oder `.vol-row` bilden automatisch
-eine Gruppe: außen 14 px gerundet, innen durch Haarlinien getrennt, die auf die
+eine Gruppe: außen 20 px gerundet, innen durch Haarlinien getrennt, die auf die
 Textkante eingerückt sind (14 px, bzw. 64 px wenn die Zeile eine Übungskachel trägt).
 Das läuft rein über CSS (`:not(.x) + .x` und `.x:has(+ :not(.x))`) — das erzeugte
 HTML weiß nichts davon.
@@ -493,21 +550,33 @@ Pillenform, 15 px / 600, 44 px hoch, Kartenfläche, Sekundärtext; aktiv blau ge
 Die Reihe scrollt horizontal mit einer **Maskenabblendung** am rechten Rand
 (`mask-image`, kein Farbwert) — abgeschnittene Wörter sind kein Hinweis auf mehr Inhalt.
 
+### Segment-Umschalter
+Für zwei bis vier Möglichkeiten, die man sehen soll, statt sie hinter einem Menü zu suchen
+(`.seg`, `.wu-wahl`): Kapsel in `--trog`, das Gewählte als Kapsel in Kartenfarbe, im Dunkeln
+`--seg-an`.
+
+### Kennzahl-Kacheln
+Zahl, Bezeichnung, wenn vorhanden eine Vergleichszeile. Der Inhalt beginnt oben, damit die
+Zahlen einer Reihe auf einer Höhe stehen, auch wenn nur eine Kachel einen Vergleich hat.
+
 ### Satzzeile (Signature)
-Fünfspaltiges Grid `30px 1fr 1fr 40px 44px`, 3 px Rinne: Satznummer (`W` für
-Aufwärmsatz) · kg mit Stepper · Wdh. mit Stepper · RPE · Haken. Alle Flächen sind
+Fünfspaltiges Grid `28px 1.2fr 1fr 36px 44px`, 5 px Rinne: Satznummer (`W` für
+Aufwärmsatz) · kg mit Stepper (breiter, wegen „177,5") · Wdh. mit Stepper · RPE · Haken. Alle Flächen sind
 44 pt hoch; die schmalen Stepper holen ihre Trefferfläche über **Hit-Slop**
 (`::after { inset: 0 -6px }`) — sichtbar schmal, fühlbar breit.
-Der nächste offene Satz trägt links einen 3-px-Balken in `--blue`.
+− Wert + bilden **eine** Kapsel, die Zahl ist das Erste, was man sieht.
+Der nächste offene Satz liegt auf `blue-soft`, sein Haken-Ring ist blau, seine Felder
+nehmen `--feld-next`: hell Kartenweiß, im Dunkeln eine Stufe heller.
+Beim Auswählen mehrerer Sätze verschwindet, was gerade nicht geht (Stepper, Haken, leere RPE).
 Abgehakt färbt die Zeile `green-soft`, setzt die Zahlen auf `green-ink`, macht die
 Steuerflächen transparent und den Haken auf `--green-solid`.
 
 ### Pausen-Leiste (Signature)
-Schwebt über der Tab-Bar, Blur-Material, zwei Zustände am selben Ort:
-**laufend** — 4-px-Fortschritt (per `scaleX`, nicht `width`), Restzeit 22 px / 800
-tabular mit 12-px-Unterzeile, „+30 s", „Skip", „Los!";
-**ruhend** — „Pause" plus Schnellwahl 1/2/3 min und „⋯" für eine freie Dauer.
-So wohnt die Pausensteuerung immer an derselben Stelle in Daumenhöhe.
+Glas-Kapsel über der Tab-Leiste, zwei Zustände am selben Ort:
+**laufend** — der Fortschritt füllt die ganze Kapsel von links (`translateX`, weiche Kante),
+Restzeit 24 px tabular, darunter das Ziel, dann „−10", „+30", × und „Los!";
+**ruhend** — „Pause starten" mit der vorgesehenen Dauer.
+Beim Ein- und Ausblenden taucht sie hinter die Tab-Leiste.
 
 ### Volumen-Balken (Signature)
 Ist-Sätze gegen einen Zielbereich statt gegen einen Zielwert: 10-px-Spur, darin die
@@ -521,12 +590,45 @@ die Y-Achse gekappt sein darf), Gitter hairline in `--grid`, Balken ≤ 24 px mi
 Marken nur, wo sie etwas sagen: letzter Wert, Bestwert (nur wo „hoch" auch „besser"
 heißt), Rekorde. Trefferflächen ≥ 26 px über die volle Charthöhe.
 Der letzte Wert steht immer als Zahl an der Linie — ein Tooltip ist nie der einzige
-Weg zu einem Wert.
+Weg zu einem Wert. `wertPlatz()` sucht dafür die nächste Stelle, durch die keine Linie läuft.
+Was man zählt (Sätze, Wiederholungen, Trainings), hat nur ganze Achsenschritte (`ganz`); eine
+feste Skala bleibt sichtbar, auch wenn alle Werte tief liegen (`skala`, Schmerz 0 bis 5).
 
 ### Bottom-Sheet
-Volle Breite bis 560 px, 18 px Radius oben, Griff-Indikator, Seitenfond,
-`--shadow-lg`, max. 86 vh. Fährt in 320 ms `--ease-drawer` von unten ein und auf
-demselben Weg in 260 ms wieder hinaus.
+Volle Breite bis 560 px, 30 px Radius oben, Griff (dieselbe Form wie bei Apple: kurzer,
+runder Strich), Seitenfond, `--shadow-lg`, max. 88 vh.
+Fährt in 320 ms `--ease-drawer` ein und auf demselben Weg hinaus, lässt sich in jedem
+Moment greifen und wegziehen. Wechselt nur der Inhalt, blendet nur der Inhalt, und die
+Oberkante gleitet auf die neue Höhe. Mit Suchfeld bleibt das Sheet immer gleich hoch, sonst
+wandert das Feld beim Tippen mit der Zahl der Treffer.
+
+### Schmerz-Skala
+Sechs Spalten, zwei Reihen: 0 bis 5 oben (erlaubt), 6 bis 10 unten (zu hoch). Die Grenze
+zwischen den Reihen ist die Aussage. Weiche Flächen in der Farbe der Ampel, voll gefüllt nur
+der gewählte Wert. Tasten 48 px hoch, weil man sie zwischen zwei Sätzen mit schwitzigen
+Fingern trifft.
+
+### Systemeigene Felder
+Datum, Uhrzeit, Auswahl und Tastatur kommen von iOS und folgen dem Design der App über
+`color-scheme`, nicht dem des Systems. Die Ausrichtung bestimmt die App: links im Formular,
+mittig in Einstellungszeilen (iOS würde Datum und Uhrzeit sonst immer mitteln). Der
+Datei-Knopf ist über `::file-selector-button` eine kleine Soft-Kapsel.
+
+### Daten-Seite
+Oben, was man täglich braucht (Gewicht), darunter fünf Zeilen zu eigenen Unterseiten.
+Erklärungen stehen als ein Satz da, der Rest klappt auf (`infoHtml`), Studien liegen
+unter „Quellen" (`quellenHtml`).
+
+## Sprache
+
+Kurz, in ganzen Sätzen, per Du. Was der Knopf sagt, passiert auch.
+
+- **Ein Wort je Sache:** Training (die Einheit), Plan (die Vorlage), Übung, Satz, Pause,
+  Gerät, Handy. Nicht Workout, Vorlage, Equipment oder Telefon.
+- **Titel und Meldungen** trennen mit Doppelpunkt oder Punkt („Morgen-Check: Beine"). Im
+  Fließtext steht der deutsche Gedankenstrich „ – ", nie der lange „—".
+- **Auslassungspunkte** nur am Satzende oder als „… oder Text einfügen", nicht an Knöpfen.
+- **Ein Fehler sagt, was fehlt,** und setzt den Cursor ins betreffende Feld (`fehlt()`).
 
 ## Do's and Don'ts
 
@@ -545,12 +647,14 @@ demselben Weg in 260 ms wieder hinaus.
 - **Do** Leerzustände benennen: was fehlt, warum, und der nächste Schritt.
 
 ### Don't:
-- **Don't** Schatten auf Inhaltsflächen legen. Genau fünf Elemente schweben.
+- **Don't** eine vierte Ebene erfinden oder einer Karte in der Karte einen Schatten geben.
+- **Don't** neue Aktionen ticken lassen, die nur öffnen, blättern oder abbrechen.
 - **Don't** Emojis in die Oberfläche schreiben — auch nicht im Leerzustand.
 - **Don't** eine Webfont, eine zweite Schriftfamilie oder eine Icon-Library einführen.
 - **Don't** Affordanzen an `:hover` hängen. Auf dem iPhone existiert kein Hover.
 - **Don't** `width`, `height`, `padding` oder `margin` animieren — `transform` und
-  `opacity` genügen für alles, was diese App bewegt.
+  `opacity` genügen. Einzige Ausnahme ist die Höhe des Sheets beim Wechsel des Inhalts:
+  Sie bewegt eine einzelne Fläche ohne Nachbarn.
 - **Don't** eine Marke auf jeden Datenpunkt setzen. Punkte sind Aussagen, keine Deko.
 - **Don't** eine Meta-Zeile in `nowrap` mit `ellipsis` bauen: die interessanteste
   Zahl steht immer hinten und fällt als erste weg. Umbrechen lassen.

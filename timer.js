@@ -153,7 +153,7 @@ window.KraftlogTimer = (function () {
       if (p && p.catch) p.catch(function () { });
       if ('mediaSession' in navigator && window.MediaMetadata) {
         try {
-          navigator.mediaSession.metadata = new MediaMetadata({ title: 'Pausen-Timer laeuft', artist: 'Kraftlog' });
+          navigator.mediaSession.metadata = new MediaMetadata({ title: 'Pause läuft', artist: 'Kraftlog' });
         } catch (e) { }
       }
     } catch (e) { }
@@ -170,5 +170,41 @@ window.KraftlogTimer = (function () {
     try { if (navigator.vibrate) navigator.vibrate([200, 100, 200]); } catch (e) { }
   }
 
-  return { unlock: unlock, beep: beep, beepLaut: beepLaut, gong: gong, restStart: restStart, restStop: restStop, vibrate: vibrate };
+  /* --- Haptik beim Tippen (ab v48) ---
+     Android kennt navigator.vibrate(). iOS kennt es in keiner Version; dort gibt
+     es genau einen Weg: Ein echter Fingertipp schaltet ein natives
+     <input type="checkbox" switch> um, und WebKit spielt dazu den System-Tick.
+     Aus JavaScript heraus geht das seit iOS 26.5 nicht mehr — deshalb liegt in
+     jedem Knopf, der ticken soll, eine unsichtbare Schalterfläche, und der Finger
+     trifft sie wirklich. Eine Stärke, ein Tick je Tipp; Pausenende, Halten und
+     Scrollen bleiben auf dem iPhone still.
+     Quelle: WebKit CheckboxSwitch.cpp, performSwitchVisuallyOnAnimation(). */
+  function haptikWeg() {
+    try {
+      if (navigator.vibrate) return 'vibration';
+      if ('switch' in HTMLInputElement.prototype && navigator.maxTouchPoints > 0) return 'schalter';
+    } catch (e) { }
+    return null;
+  }
+  function tick() {
+    try { if (navigator.vibrate) navigator.vibrate(8); } catch (e) { }
+  }
+  /* <label><input switch></label>: Der Tipp trifft das Label, WebKit reicht ihn
+     als vertrauenswürdigen Klick an den Schalter weiter. */
+  function tickFlaeche() {
+    var l = document.createElement('label');
+    l.className = 'tick';
+    l.setAttribute('aria-hidden', 'true');
+    var i = document.createElement('input');
+    i.type = 'checkbox';
+    i.setAttribute('switch', '');
+    i.tabIndex = -1;
+    l.appendChild(i);
+    return l;
+  }
+
+  return {
+    unlock: unlock, beep: beep, beepLaut: beepLaut, gong: gong, restStart: restStart, restStop: restStop, vibrate: vibrate,
+    haptikWeg: haptikWeg, tick: tick, tickFlaeche: tickFlaeche
+  };
 })();
