@@ -267,6 +267,8 @@ export default {
       if (await gebremst('mcp:')) return antwort({ message: 'Zu viele Anfragen' }, 429);
       try { return await mcp(request, env); } catch (e) { return antwort({ message: 'Interner Fehler' }, 500); }
     }
+    /* Beim Einrichten sucht Claude hier nach einer OAuth-Anmeldung. 404 heißt „gibt es nicht“, ein 401 wäre mehrdeutig. */
+    if (url.pathname.startsWith('/.well-known/')) return antwort({ message: 'unbekannter Pfad' }, 404);
     /* Zugangsschlüssel: CORS schützt nur im Browser — curl/Skripte ignorieren es.
      * Der Schlüssel lebt nur als Cloudflare-Secret und in den App-Einstellungen. */
     if (request.headers.get('X-Kraftlog-Key') !== env.KRAFTLOG_KEY) {

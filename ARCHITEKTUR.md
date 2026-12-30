@@ -1264,6 +1264,7 @@ Dashboard gesetzten Variablen stehen):
   bei Claude und öffnet nur den Essensplan, keine Trainings und keine Reha-Werte. Umgekehrt
   öffnet `KRAFTLOG_KEY` den Connector nicht. Gesprochen werden die zustandslose Fassung
   2026-07-28 (`server/discover`, Version in `_meta`) und die älteren mit `initialize`.
+  `/.well-known/…` antwortet ohne Schlüssel mit 404: Es gibt keine OAuth-Anmeldung.
   `test-trainer.js` prüft App-Pakete, alle Routen und beide Protokollfassungen.
 
 `strava-proxy.js` in der Repo-Wurzel ist die ältere Nur-Strava-Variante zum

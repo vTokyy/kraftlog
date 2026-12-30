@@ -183,6 +183,7 @@ class Lager {   // die benutzten Teile von state.storage, mit deren Grenzen
   t('App-Schlüssel öffnet den Connector nicht', (await ruf('POST', '/mcp', {}, { Authorization: 'Bearer app-key' })).s, 401);
   t('ohne Secret aus', (await ruf('POST', '/mcp', {}, { Authorization: 'Bearer undefined' }, Object.assign({}, env, { MCP_KEY: undefined }))).s, 503);
   t('fremde Herkunft', (await neu('tools/list', {}, { Origin: 'https://boese.example' })).s, 403);
+  t('Suche nach OAuth: gibt es nicht', (await ruf('GET', '/.well-known/oauth-protected-resource/mcp', undefined, { 'X-Kraftlog-Key': '' })).s, 404);
   t('GET nicht erlaubt', (await ruf('GET', '/mcp', undefined, { Authorization: 'Bearer mcp-key' })).s, 405);
   t('alt: initialize', (await alt('initialize', { protocolVersion: '2025-06-18' })).d.result.protocolVersion, '2025-06-18');
   t('alt: unbekannte Version bekommt die jüngste alte', (await alt('initialize', { protocolVersion: '1999-01-01' })).d.result.protocolVersion, '2025-11-25');
